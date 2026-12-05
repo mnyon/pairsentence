@@ -1,12 +1,13 @@
 {
   "name": "pairsentence",
-  "version": "0.1.16",
+  "version": "0.2.0",
   "license": "MIT",
   "repository": "https://github.com/mnyon/pairsentence",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node plugin/build.mjs",
+    "deploy": "node tools/deploy.mjs",
     "test": "node --test"
   }
 }

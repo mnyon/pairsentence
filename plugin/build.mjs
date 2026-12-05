@@ -11,7 +11,7 @@ export function buildPlugin() {
   const css=read('src/ui/style.css')+'\n'+read('src/ui/settings.css')+'\n'+read('src/ui/mobile.css');
   const html=read('src/ui/view.html');
   const icon='data:image/png;base64,'+fs.readFileSync(path.join(root,'plugin/icon.png')).toString('base64');
-  const core=['domain/engine.js','adapters/siyuan/navigation.js','domain/validation.js','usecases/application.js','ui/motion.js'].map(file=>plain(read(`src/${file}`))).join('\n');
+  const core=['domain/engine.js','adapters/siyuan/navigation.js','adapters/siyuan/connection.js','domain/validation.js','usecases/application.js','ui/motion.js'].map(file=>plain(read(`src/${file}`))).join('\n');
   const view=core+'\n'+plain(read('src/ui/app.js'));
   return 'const PLUGIN_ICON='+JSON.stringify(icon)+';\nconst PLUGIN_CSS='+JSON.stringify(css)+';\nconst PLUGIN_HTML='+JSON.stringify(html)+';\n'+read('src/plugin/shell.cjs')
     .replace('/* PAIRSENTENCE_VIEW */',view)

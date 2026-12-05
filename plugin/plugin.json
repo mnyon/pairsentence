@@ -2,7 +2,7 @@
   "name": "pairsentence",
   "author": "mnyon",
   "url": "https://github.com/mnyon/pairsentence",
-  "version": "0.1.16",
+  "version": "0.2.0",
   "icon": "icon.png",
   "minAppVersion": "3.8.5",
   "backends": [
@@ -21,8 +21,8 @@
     "zh-CN": "PairSentence"
   },
   "description": {
-    "default": "Deep randomness, intuitive thinking, rich effects, easy to use.",
-    "zh-CN": "深刻的随机、直观的思考、丰富的效果、简单的使用。"
+    "default": "Meet two notes at random, connect them, and keep the thought in today's daily note.",
+    "zh-CN": "随机相遇两段笔记，建立联想，并把思考留在今天的日记里。"
   },
   "readme": {
     "default": "README.md",
@@ -31,6 +31,7 @@
   "keywords": [
     "关联",
     "随机漫游",
-    "思考图谱"
+    "日记",
+    "双链"
   ]
 }

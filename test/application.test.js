@@ -46,11 +46,10 @@ test('save completes before publication; duplicate clicks serialize and stale pa
   release();await first;assert.equal((await second).duplicate,true);assert.equal(f.calls,1);
   f.app.selectNextPair();await assert.rejects(f.app.submitJudgment(command),/已切换/);
 });
-test('sync and import failures preserve published state; snapshots cannot change graph',async()=>{
+test('sync failures preserve published state; snapshots cannot change graph',async()=>{
   const f=fixture();await f.app.load();const before=f.app.snapshot();const exposed=f.app.snapshot();exposed.nodes.a.content='非法界面写入';assert.deepEqual(f.app.snapshot(),before);
   f.source=[{id:'a',content:'新的正文'}];f.fail=true;
   await assert.rejects(f.app.synchronize());assert.deepEqual(f.app.snapshot(),before);
-  await assert.rejects(f.app.importGraph(newState()));assert.deepEqual(f.app.snapshot(),before);
   f.fail=false;await f.app.synchronize();assert.equal(f.app.snapshot().nodes.a.content,'新的正文');assert.equal(f.app.snapshot().nodes.b.deleted,true);
 });
 test('deleted fragments save invalidation but never create a judgment',async()=>{
@@ -64,12 +63,6 @@ test('undo failure keeps undo available; successful undo preserves latest text a
   await assert.rejects(f.app.undoJudgment());assert.deepEqual(f.app.snapshot(),before);assert.equal(f.app.canUndo(),true);
   f.fail=false;await f.app.undoJudgment();const after=f.app.snapshot();assert.equal(after.edges.length,0);assert.equal(after.stats.decisions,0);assert.equal(after.nodes[p.a].content,'同步后的正文');assert.equal(after.nodes[p.b].deleted,true);
 });
-test('editing and removal are atomic and a rejected command does not poison later commands',async()=>{
-  const f=fixture();await f.app.load();const p=f.app.selectNextPair();await f.app.submitJudgment({pairId:p.pairId,action:'link',thought:'原思考'});const id=f.app.snapshot().edges[0].id;
-  f.fail=true;await assert.rejects(f.app.editLink(id,'新思考'));await assert.rejects(f.app.removeLink(id));assert.equal(f.app.snapshot().edges[0].thought,'原思考');
-  f.fail=false;await f.app.editLink(id,'新思考');assert.equal(f.disk.edges[0].thought,'新思考');await f.app.removeLink(id);assert.equal(f.disk.edges.length,0);
-});
-
 test('large libraries avoid fragments from recent rounds even with deterministic random',async()=>{
   const state=newState();mergeBlocks(state,Array.from({length:80},(_,i)=>({id:`n${i}`,content:'相同内容用来验证候选新鲜感'})));
   const app=createApplication({validate:validateState,random:()=>.1,repository:{load:async()=>state,save:async()=>{}},fragments:{}});

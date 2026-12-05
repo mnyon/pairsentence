@@ -18,10 +18,19 @@
 .settings-preview .paragraph-card{height:145px;min-height:0;padding:20px;box-shadow:none}
 .settings-preview .paragraph-card p{font-family:var(--serif);font-size:16px;color:var(--ink);margin:20px 0 0}
 .settings-card .quiet-button{color:var(--ink);border-color:var(--line)}
+.settings-card .settings-label select{display:block;width:100%;margin-top:8px;padding:10px 11px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font-size:12px}
+.settings-card .settings-label select:focus{outline:0;border-color:var(--green)}
+.diary-status{font-size:11px!important;color:var(--muted);background:var(--soft,var(--bg));border:1px solid var(--line);border-radius:7px;padding:9px 11px;margin:12px 0}
+.settings-help{font-size:10px!important;color:var(--muted)}
+#notebook-dialog,#daily-note-dialog{width:520px;max-width:520px}
+#migration-dialog{width:620px;max-width:620px}
+#migration-dialog .backup-actions{margin-top:18px;justify-content:flex-end}
+#notebook-dialog .settings-label{margin:0 0 12px}
+#notebook-dialog .settings-label select{font-size:13px;padding:12px}
 .ps-root[data-theme=night] .settings-card p{color:var(--subtle)}
 .ps-root[data-theme=night] .motion-toolbar,.ps-root[data-theme=night] .theme-picker,.ps-root[data-theme=night] .motion-toolbar>button,.ps-root[data-theme=night] .motion-options button{color:var(--subtle)}
 .ps-root[data-theme=night] .motion-options{border-color:var(--line)}
 .ps-root[data-theme=night] .nav-item.active{background:var(--soft);color:var(--ink)}
-.ps-root[data-theme=night] #import-confirmation{background:var(--soft)}
 @media(max-width:760px){.settings-card{padding:20px}.settings-card .motion-toolbar>span:first-child{display:block}.settings-card .theme-picker{margin-left:0}.settings-preview .paragraph-card{height:130px;padding:15px}.settings-preview .paragraph-card p{font-size:14px}.settings-card .motion-options button{font-size:11px;padding:8px 10px}}
 @media(max-width:600px){.settings-preview{grid-template-columns:1fr 1fr;gap:12px}.settings-card .motion-toolbar>button{margin-left:0}}
+@media(max-width:760px){#notebook-dialog,#daily-note-dialog,#migration-dialog{width:calc(100vw - 32px);max-width:calc(100vw - 32px)}}

@@ -25,6 +25,67 @@ export function reconcile(state, blocks, checkedIds) {
   return deleted;
 }
 export function activeEdges(state) { return state.edges.filter(e => state.nodes[e.a] && state.nodes[e.b] && !state.nodes[e.a].deleted && !state.nodes[e.b].deleted); }
+export function reconcileNativeEdges(state, nativeEdges = []) {
+  const nativeByPair = new Map();
+  for (const edge of nativeEdges) {
+    if (!edge?.a || !edge?.b || !edge?.nativeId) continue;
+    if (!state.nodes[edge.a] || !state.nodes[edge.b]) continue;
+    const key = pairKey(edge.a, edge.b);
+    if (!nativeByPair.has(key)) nativeByPair.set(key, edge);
+  }
+  const legacy = state.legacyEdges || (state.legacyEdges = []);
+  const remember = edge => {
+    if (edge.thought && !legacy.some(item => item.id === edge.id)) legacy.push({...edge});
+  };
+  const rememberNative = native => {
+    const key = pairKey(native.a, native.b);
+    const archived = legacy.find(item => item.id === native.id || pairKey(item.a, item.b) === key);
+    if (archived) {
+      archived.migrated = true;
+      archived.nativeId = native.nativeId;
+      if (native.nativeDocId) archived.nativeDocId = native.nativeDocId;
+      if (native.nativeDividerId) archived.nativeDividerId = native.nativeDividerId;
+      archived.nativeTarget = 'daily';
+    }
+  };
+  const active = [], seen = new Set();
+  for (const edge of state.edges) {
+    const key = pairKey(edge.a, edge.b), native = nativeByPair.get(key);
+    if (native) {
+      remember(edge);
+      active.push({
+        ...edge, a: native.a, b: native.b, thought: '',
+        nativeId: native.nativeId, nativeDocId: native.nativeDocId,
+        nativeDividerId: native.nativeDividerId,
+        nativeTarget: 'daily', migrated: true
+      });
+      rememberNative(native);
+      nativeByPair.delete(key); seen.add(key);
+    } else if (edge.nativeId || edge.migrated) {
+      // The native diary block was deleted or moved outside the workspace.
+      // Keep the old thought in the export archive, but stop treating it as linked.
+      remember(edge);
+      if (state.history[key]?.action === 'link') delete state.history[key];
+    } else {
+      active.push(edge); seen.add(key);
+    }
+  }
+  for (const native of nativeByPair.values()) {
+    const key = pairKey(native.a, native.b);
+    if (seen.has(key)) continue;
+    active.push({
+      id: native.id || globalThis.crypto.randomUUID(),
+      a: native.a, b: native.b, thought: '', created: native.created || Date.now(),
+      nativeId: native.nativeId, nativeDocId: native.nativeDocId,
+      nativeDividerId: native.nativeDividerId,
+      nativeTarget: 'daily', migrated: true
+    });
+    rememberNative(native);
+    seen.add(key);
+  }
+  state.edges = active;
+  return state;
+}
 export function choosePair(state, previous = [], rng = Math.random, now = Date.now(), options = {}) {
   const groups = components(state);
   const groupOf = new Map(groups.flatMap((g, i) => g.map(id => [id, i])));

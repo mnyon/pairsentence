@@ -14,7 +14,8 @@ PairSentence/
 │  │  └─ application.js
 │  ├─ adapters/                 # 适配层：与思源和宿主耦合的部分
 │  │  ├─ siyuan/
-│  │  │  ├─ adapter.js          # 工作空间存储与 SQL API 适配
+│  │  │  ├─ adapter.js          # 工作空间存储、SQL 与原生连接块 API 适配
+│  │  │  ├─ connection.js       # 原生连接块的 Markdown 与属性构建
 │  │  │  └─ navigation.js       # 思源块协议跳转
 │  │  └─ host/
 │  │     └─ mobile-input.js     # 移动端输入与键盘桥接
@@ -34,6 +35,8 @@ PairSentence/
 │  ├─ navigation.test.js
 │  ├─ mobile-input.test.js
 │  ├─ plugin.test.js
+│  ├─ native-connection.test.js
+│  ├─ ui-layout.test.js
 │  └─ architecture.test.js      # 分层与耦合守卫
 ├─ plugin/                      # 插件元数据、构建和发布资源
 │  ├─ build.mjs                 # 按分层清单打包目录与 ZIP 发布包
@@ -50,16 +53,17 @@ PairSentence/
 ```
 
 - 分层依赖方向是 `domain <- usecases <- ui / adapters`；`adapters/` 是唯一允许直接接触思源协议与宿主 API 的目录，`plugin/shell.cjs` 作为组合根把它们装配起来。
-- `src/ui/app.js`：插件页面、交互与应用用例装配。
+- `src/ui/app.js`：发现页、设置页、日记选择/迁移对话框与应用用例装配。
 - `src/ui/view.html`：插件页面模板。
 - `src/ui/style.css`、`src/ui/settings.css`、`src/ui/mobile.css`：基础界面、设置及手机适配。
-- `src/domain/engine.js`：配对、关联、图谱分量及历史规则。
-- `src/usecases/application.js`：串行用例与保存成功后发布的状态边界。
-- `src/domain/validation.js`：JSON 图谱校验；保持既有备份兼容。
+- `src/domain/engine.js`：配对、关联索引、连通分量、历史规则与原生连接校准。
+- `src/usecases/application.js`：串行用例、日记写入、旧数据迁移与保存成功后发布的状态边界。
+- `src/domain/validation.js`：JSON 图谱校验；保持旧备份兼容，并允许 `legacyEdges`。
 - `src/adapters/siyuan/navigation.js`：思源笔记块跳转。
 - `src/ui/motion.js`：交互动效，不参与持久化决策。
 - `src/plugin/shell.cjs`：思源生命周期、原生页签、移动全屏与同步通知。
-- `src/adapters/siyuan/adapter.js`：当前工作空间 API 与插件存储。
+- `src/adapters/siyuan/adapter.js`：当前工作空间 API、插件存储与原生连接块写入。
+- `src/adapters/siyuan/connection.js`：原生连接块的短引用、思考文本转义和属性构建。
 - `src/adapters/host/mobile-input.js`：隔离页面中输入框的手机焦点与键盘桥接。
 - `plugin/build.mjs`：按分层清单打包 `src/` 插件源文件，并由根目录 README 生成包内说明，生成目录和标准 ZIP。
 - 包内说明在构建时生成：`README.en.md` → 包内 `README.md`（default），`README.md`（中文）→ 包内 `README.zh-CN.md`；图片改写为 `main` 分支的绝对 URL。不要另建 `plugin/README.md`，也不要提交生成的副本。
@@ -68,23 +72,43 @@ PairSentence/
 
 ## 配对与保存
 
-插件提供 link/skip 两种卡片的。跳过的组合会产生一个冷却时间，从 10 分钟倍增，最长 24 小时，并降低重复组合的候选分数；不隔离单个片段。原有会话近期回避仍生效，旧备份的关联和思考保留。领域层保留旧判断历史的兼容规则。
+插件提供 link/skip 两种卡片。跳过的组合会产生一个冷却时间，从 10 分钟倍增，最长 24 小时，并降低重复组合的候选分数；不隔离单个片段。原有会话近期回避仍生效，旧备份的关联和思考保留。领域层保留旧判断历史的兼容规则。
 
 配对产生的策略约为 45% 探索孤立片段、35% 将孤立片段接入已有分量、20% 连接不同分量。无候选时回退，回避已在同一分量的片段。查询最多 160 个超过 15 字符的段落。
 
-页面每 45 秒、恢复焦点及提交判断前核对片段，隐藏时停止定时查询；每完成 12 次判断补充候选。确认缺失的节点暂不可用，相同 ID 恢复后接通；快照、关联与思考保留。
+页面每 45 秒、恢复焦点及提交判断前核对片段，隐藏时停止定时查询；每完成 12 次判断补充候选。确认缺失的节点暂不可用，相同 ID 恢复后接通；快照与关联元数据保留。
 
-所有修改均在私有草稿中计算，保存成功后才发布状态。判断、同步、导入、撤销和编辑串行执行。编辑清空思考不删除关联；移除关联会一并移除其思考。
+所有修改均在私有草稿中计算，保存成功后才发布状态。判断、同步、迁移和撤销串行执行。新联想的思考只写入日记；JSON 边只保留两端 ID、原生块 ID 和迁移标记。未配置日记笔记本或今日日记不存在时，链接流程会停下并询问，不会被静默提交。
 
 ## 工作空间存储
 
-图谱与偏好保存在 `data/storage/petal/pairsentence/`，使用思源数据同步。仅支持单人、同一时间一台设备修改。读取失败不能作为空图谱，写入需核实成功状态。存在未提交输入时延后读取同步数据。
+图谱、旧数据、迁移进度与偏好保存在 `data/storage/petal/pairsentence/`，使用思源数据同步。日记笔记本 ID 也保存在工作空间偏好中，因此换设备不需要重复配置。仅支持单人、同一时间一台设备修改。读取失败不能作为空图谱，写入需核实成功状态。存在未提交输入时延后读取同步数据。
 
-普通卸载保留私有插件存储；手动删除该目录会丢失记录。本插件没有删除数据的卸载钩子。导入只替换图谱，JSON 导出不包含配色偏好。上述操作不修改笔记原文。
+普通卸载保留私有插件存储；手动删除该目录会丢失记录。本插件没有删除数据的卸载钩子。当前版本只提供旧数据 JSON 导出，不提供导入；导出不包含配色偏好。上述操作不修改笔记原文。
+
+## 今日日记与连接索引
+
+设置中的日记笔记本保存在工作空间偏好里。建立联想时，插件把连接写入所选笔记本的今日日记：
+
+```markdown
+---
+……
+↳ ((第一段 ID "短引用")) ↔ ((第二段 ID "短引用"))
+```
+
+- `/api/diary` 在非创建模式下调用 `/api/filetree/getDailyNoteInfo`；今日日记不存在时，应用层返回 `needs-daily-note`，由界面明确询问后，下一次提交才允许 `/api/filetree/createDailyNote`。插件不会静默创建日记。
+- 每条连接前插入一个独立的 `---` 分隔线块；连接正文是单个段落，不添加 Emoji 或“思考：”前缀。
+- 连接块带 `custom-pairsentence`、`custom-pairsentence-a/b`、`custom-pairsentence-edge`、`custom-pairsentence-origin` 和 `custom-pairsentence-divider`。分隔线块 ID 保存在连接块属性中，撤销时一起删除。
+- 新联想的思考只存在于日记；JSON 边不保存 `thought`，只保存两端 ID 与原生块信息。旧 JSON 中的思考保留在归档/导出数据中。
+- 启动和同步时查询原生连接块，重建有效边索引。日记中删除连接块后，对应边会从发现逻辑中移除；旧思考仍保留在可导出的旧数据中。
+- 原生写入失败不会提交 JSON 边，界面会保留当前配对和思考让用户重试。
+- 随机片段查询排除带 `custom-pairsentence` 属性的连接块，以及旧版遗留的 `PairSentence 联想` 文档。
+- 旧数据迁移由启动检查和设置页共同触发；每条旧边写成今天日记中的一个连接段落，完成一条后保存迁移标记，支持中断续传。
+- 联想列表、阅读器和星图已经移除；日记是唯一阅读入口。
 
 ## 手机界面
 
-600px 以下采用两行导航和单列片段，常用按钮至少 44px，输入字号 16px。星图保留最小 600px 宽度并在图内横向滚动。容器使用动态视口和安全区。
+600px 以下采用单列片段，常用按钮至少 44px，输入字号 16px。容器使用动态视口和安全区。
 
 移动端选填思考在页内展开，不自动聚焦文本框；桌面端保留模态对话框。保存失败保留输入，取消不提交。
 
@@ -108,32 +132,32 @@ src/plugin/shell.cjs
         -> 思源文件 API / SQL API
 ```
 
-`plugin/build.mjs` 会在构建时将 `src/domain/engine.js`、`src/domain/validation.js`、`src/usecases/application.js`、`src/ui/motion.js`、`src/adapters/siyuan/navigation.js` 和 `src/ui/app.js` 内联到单个 `index.js` 中。`dist/` 是生成目录，不应直接编辑。
+`plugin/build.mjs` 会在构建时将 `src/domain/engine.js`、`src/domain/validation.js`、`src/usecases/application.js`、`src/ui/motion.js`、`src/adapters/siyuan/connection.js`、`src/adapters/siyuan/navigation.js` 和 `src/ui/app.js` 内联到单个 `index.js` 中。`dist/` 是生成目录，不应直接编辑。
 
 ### 业务逻辑集中位置
 
-- `src/domain/engine.js` 是领域层。负责图谱状态、片段合并、同步删除、连通分量、配对候选、`explore/attach/bridge` 分类、冷却、拒绝隔离和建立关联。
-- `src/usecases/application.js` 是业务用例层，也是持久化事务边界。负责加载、刷新、同步、提交判断、撤销、导入、编辑和移除关联；所有命令串行执行，必须先校验、计算和保存，保存成功后才发布内部状态。
-- `src/ui/app.js` 是 UI 控制器和视图投影。负责事件绑定、页面渲染、图谱搜索、联想列表与阅读器、星图展示、提示、动画和导入导出，不应直接修改内部图谱。
-- `src/adapters/siyuan/adapter.js` 是基础设施适配层，将应用层的 repository/fragments 端口映射到思源插件存储和 SQL 查询。
+- `src/domain/engine.js` 是领域层。负责图谱状态、片段合并、同步删除、连通分量、配对候选、`explore/attach/bridge` 分类、冷却、拒绝隔离、建立关联和原生边校准。
+- `src/usecases/application.js` 是业务用例层，也是持久化事务边界。负责加载、刷新、同步、提交判断、撤销、日记状态检查和旧数据迁移；所有命令串行执行，必须先校验、计算和保存，保存成功后才发布内部状态。
+- `src/ui/app.js` 是 UI 控制器和视图投影。负责发现页、设置页、日记笔记本选择、今日日记创建确认、迁移对话框、提示和动画，不应直接修改内部图谱。
+- `src/adapters/siyuan/adapter.js` 是基础设施适配层，将应用层的 repository/fragments/connections 端口映射到思源插件存储、日记 API、SQL 查询和原生连接块 API。
 - `src/plugin/shell.cjs` 只负责思源生命周期、桌面页签、移动全屏视图、数据变更通知和宿主事件桥接。
 
-因此，修改业务规则时优先查看 `src/domain/engine.js`；修改保存、同步、撤销、并发或导入行为时查看 `src/usecases/application.js`；修改按钮和页面交互时才进入 `src/ui/app.js`。
+因此，修改业务规则时优先查看 `src/domain/engine.js`；修改保存、同步、撤销、并发、日记写入或迁移行为时查看 `src/usecases/application.js`；修改按钮和页面交互时才进入 `src/ui/app.js`。
 
 `test/architecture.test.js` 会守卫这条分层线：`domain/` 与 `usecases/` 中不得出现 `document`、`window`、`localStorage`、`fetch`、`siyuan` 等宿主或传输 API，且导入只能指向内层目录；构建清单引用的源文件必须真实存在。
 
 ### 核心数据流
 
-启动流程为：读取已有图谱 -> 随机加载片段 -> 校验当前节点是否仍存在 -> 选择下一组片段 -> 渲染页面。建立关联流程为：
+启动流程为：读取已有图谱 -> 读取原生连接索引 -> 随机加载片段 -> 校验当前节点是否仍存在 -> 选择下一组片段 -> 渲染页面。建立关联流程为：
 
 1. `src/ui/app.js` 收集当前 `pairId` 和思考文本。
-2. `src/usecases/application.js` 校验 ticket 和输入，并重新查询两个片段。
-3. `src/domain/engine.js` 计算判断结果并修改私有草稿。
-4. `src/domain/validation.js` 校验完整图谱。
-5. `src/adapters/siyuan/adapter.js` 保存成功后，`src/usecases/application.js` 发布新状态。
-6. UI 更新计数、播放动效并进入下一组。
+2. 如果没有选择日记笔记本，界面先要求选择；如果今日日记不存在，应用返回 `needs-daily-note`，界面询问是否创建。
+3. 用户确认后，`src/usecases/application.js` 校验 ticket 并重新查询两个片段。
+4. `src/domain/engine.js` 计算判断结果并修改私有草稿。
+5. `src/adapters/siyuan/adapter.js` 先写入今日日记，失败则不提交 JSON；写日记成功后保存图谱索引。
+6. `src/domain/validation.js` 校验完整图谱，`src/usecases/application.js` 发布新状态，UI 更新计数、播放动效并进入下一组。
 
-同步、导入、撤销、编辑和删除也遵循同一个“私有草稿 -> 校验 -> 持久化 -> 发布”流程。界面拿到的是 detached snapshot，不能通过修改快照反向改变应用内部状态。
+同步、迁移和撤销也遵循同一个“私有草稿 -> 校验 -> 持久化 -> 发布”流程。界面拿到的是 detached snapshot，不能通过修改快照反向改变应用内部状态。
 
 ### 状态模型
 
@@ -143,25 +167,29 @@ src/plugin/shell.cjs
 {
   version: 1,
   nodes: {},       # 思源片段及 seen、failures、deleted 等探索字段
-  edges: [],       # 两个片段之间的关联和 thought
+  edges: [],       # 当前有效关联索引；新边的 thought 为空
+  legacyEdges: [], # 可选：旧联想归档，保留 thought，供迁移和导出
   history: {},     # 片段对的 link/reject/skip 冷却记录
   stats: { decisions: 0 }
 }
 ```
 
-图谱和偏好均保存在 `data/storage/petal/pairsentence/`。原始思源笔记只读，建立关联不会修改笔记正文；节点删除时只标记为不可用，关联和思考记录仍保留，节点以相同 ID 恢复后可以重新激活。
+边可带 `nativeId`、`nativeDocId`、`nativeTarget`、`migrated`。原生连接被删除时，对应边会从有效索引移除；旧 thought 会进入 `legacyEdges` 归档。节点删除时只标记为不可用，节点以相同 ID 恢复后可以重新激活。
+
+图谱、旧数据和偏好均保存在 `data/storage/petal/pairsentence/`。原始思源笔记只读；新联想写入日记，旧数据保留在 JSON 中供导出。
 
 ### 测试覆盖与剩余边界
 
 测试统一放在 `test/`，分工如下：
 
 - `test/engine.test.js`：配对、冷却、桥接、隔离和同步规则。
-- `test/application.test.js`：保存事务、串行队列、重复点击、ticket、撤销、导入和离线快照。
+- `test/application.test.js`：保存事务、串行队列、重复点击、ticket、撤销和离线快照。
 - `test/validation.test.js`：备份格式、悬空引用和原型污染防护。
 - `test/navigation.test.js`：思源块协议和 ID 编码。
 - `test/plugin.test.js`：插件生命周期、适配器、工作空间存储、构建包和 SQL ID 校验。
+- `test/native-connection.test.js`：原生连接块 Markdown、日记确认流程、回滚、撤销、迁移、原生索引校准、适配器请求和随机查询排除。
 - `test/mobile-input.test.js`：移动端输入焦点和键盘桥接。
-- `test/ui-thoughts.test.js`：联想列表的标题/正文拆分、稳定编号与日期格式化。
+- `test/ui-layout.test.js`：控制器引用的静态 DOM ID、必需设置入口和已移除视图的守卫。
 - `test/architecture.test.js`：领域/用例层的宿主隔离、导入方向、构建清单与包内 README 映射一致性。
 
 目前没有独立的 `app.test.js` 或 `motion.test.js`，因此完整 DOM 生命周期、真实思源桌面/手机行为和动效模式仍需结合发布前的实机验收。运行 `npm test` 和 `npm run build` 是提交前的最低检查。
@@ -170,11 +198,26 @@ src/plugin/shell.cjs
 
 - `npm test`：运行测试。
 - `npm run build`：生成插件目录和标准安装包 `dist/package.zip`。
+- `npm run deploy -- --to "<插件目录>"`：构建并直接覆盖到指定插件目录。
 - [插件说明](../README.md)
 - [使用说明](for-user.md)
 - [集市收录](#首次申请集市收录)
 
 桌面、移动及浏览器前端均为支持目标。正式发布前仍需完成真实思源桌面、手机及两设备同步验收。
+
+### 部署到思源
+
+`tools/deploy.mjs` 无需额外依赖，只接受一个明确的插件目录：
+
+```powershell
+npm run deploy -- --to "G:\TempTest\SiYuanCache\data\plugins\pairsentence"
+npm run deploy -- --to "G:\TempTest\SiYuanCache\data\plugins\pairsentence" --dry-run
+```
+
+- `--to` 是最终插件目录本身，不会自动拼接其他路径。
+- 部署会覆盖插件目录中的已知文件，不删除其他文件；如果目标非空且没有 `plugin.json`，脚本会拒绝覆盖。
+- 如果目标已有其他名称的 `plugin.json`，脚本会拒绝覆盖；确需覆盖时加 `--force`。
+- 部署后仍需在思源中重新加载插件或重启思源。
 
 ### 包内 README 与图片链接
 
@@ -194,17 +237,17 @@ src/plugin/shell.cjs
 
 ## 首次发布
 
-1. 在真实桌面和手机端确认阅读、建立关联、输入法、编辑、移除关联、JSON 备份、笔记跳转均正常。两设备按顺序同步，确认图谱与偏好保留。
+1. 在真实桌面和手机端确认阅读、选择日记笔记本、今日日记创建确认、建立关联、输入法、旧数据迁移、旧数据导出和笔记跳转均正常。两设备按顺序同步，确认日记笔记本偏好与迁移进度保留。
 
-2. `package.json` 与 `plugin/plugin.json` 的版本必须相同。当前版本为 `0.1.16`。
+2. `package.json` 与 `plugin/plugin.json` 的版本必须相同。当前版本为 `0.2.0`。
 
 3. 运行 `npm test` 和 `npm run build`，提交并推送源文件。
 
 4. 在项目目录创建并推送对应标签：
 
    ```powershell
-   git tag v0.1.16
-   git push origin v0.1.16
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
 
 5. 打开 GitHub 的 Actions，等待 Release 工作流成功。它会生成安装包并创建 Release 草稿。

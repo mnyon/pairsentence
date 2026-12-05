@@ -1,3 +1,5 @@
+import {CONNECTION_BLOCK_ATTR, CONNECTION_DOC_TITLE, connectionBlockAttrs, connectionMarkdown} from './connection.js';
+
 // Use the workspace's plugin-data directory, which SiYuan includes in data sync.
 // Raw file APIs distinguish missing files from failed reads; loadData cannot.
 export function createPluginAdapter({name, fetcher = fetch, signal}) {
@@ -27,13 +29,124 @@ export function createPluginAdapter({name, fetcher = fetch, signal}) {
     if(result.code!==0 || (result.data!==null&&!Array.isArray(result.data)))throw new Error(result.msg||'片段查询失败');
     return result.data||[];
   }
+  async function postJson(url, body) {
+    const result=await (await call(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    if(result.code!==0)throw new Error(result.msg||'思源请求失败');
+    return result.data;
+  }
+  const validId=id=>typeof id==='string'&&/^[-\w]{1,80}$/.test(id);
+  function requireBlock(block, label) {
+    if(!validId(block?.id))throw new Error(`${label}片段 ID 无效`);
+    return block;
+  }
+  function attrFromIal(ial, name) {
+    const match=new RegExp(`(?:^|[\\s{;])${name}\\s*=\\s*["']([^"']*)["']`).exec(String(ial||''));
+    return match?.[1]||'';
+  }
+  function createdTimestamp(raw) {
+    const match=/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(raw||''));
+    if(!match)return Date.now();
+    const [,year,month,day,hour,minute,second]=match.map(Number);
+    const value=new Date(year,month-1,day,hour,minute,second).getTime();
+    return Number.isFinite(value)?value:Date.now();
+  }
+  function insertedBlockId(data) {
+    const transactions=Array.isArray(data)?data:[];
+    for(const transaction of transactions)for(const operation of transaction?.doOperations||[]){
+      if(validId(operation?.id)&&/insert/i.test(operation?.action||''))return operation.id;
+    }
+    for(const transaction of transactions)for(const operation of transaction?.doOperations||[]){
+      const match=/data-node-id="([^"]+)"/.exec(String(operation?.data||''));
+      if(match&&validId(match[1]))return match[1];
+    }
+    return null;
+  }
+  async function appendMarkdown(parentID,data) {
+    const result=await postJson('/api/block/appendBlock',{data,dataType:'markdown',parentID});
+    const id=insertedBlockId(result);
+    if(!validId(id))throw new Error('原生块写入失败');
+    return id;
+  }
+  async function diaryStatus(notebook) {
+    if(!validId(notebook))throw new Error('请先选择日记笔记本');
+    const data=await postJson('/api/filetree/getDailyNoteInfo',{notebook});
+    return {exists:!!data?.existed,id:data?.id||'',hPath:data?.hPath||'',title:data?.title||''};
+  }
+  async function createDiary(notebook) {
+    if(!validId(notebook))throw new Error('请先选择日记笔记本');
+    const data=await postJson('/api/filetree/createDailyNote',{notebook});
+    const id=typeof data==='string'?data:data?.id;
+    if(!validId(id))throw new Error('无法创建今日日记');
+    return {exists:true,id,hPath:'',title:''};
+  }
+  async function listNotebooks() {
+    const data=await postJson('/api/notebook/lsNotebooks',{});
+    const notebooks=Array.isArray(data?.notebooks)?data.notebooks:[];
+    return {notebooks:await Promise.all(notebooks.map(async notebook=>{
+      let dailyNoteConfigured=false;
+      try{
+        const info=await postJson('/api/notebook/getNotebookConf',{notebook:notebook.id});
+        const conf=info?.conf||{};
+        const target=conf.dailyNoteTarget??conf.DailyNoteTarget;
+        const savePath=conf.dailyNoteSavePath??conf.DailyNoteSavePath;
+        dailyNoteConfigured=!!target||(typeof savePath==='string'&&savePath!==''&&savePath!=='/');
+      }catch{}
+      return {id:notebook.id,name:notebook.name,closed:!!notebook.closed,dailyNoteConfigured};
+    }))};
+  }
+  async function createConnection(value) {
+    const a=requireBlock(value?.a,'第一段'),b=requireBlock(value?.b,'第二段');
+    if(!validId(value?.edgeId))throw new Error('连接 ID 无效');
+    if(!validId(value?.notebook))throw new Error('请先选择日记笔记本');
+    const diary=value?.createDailyNote?await createDiary(value.notebook):await diaryStatus(value.notebook);
+    if(!diary.exists)throw new Error('今日日记尚未创建');
+    const origin=Number.isFinite(value?.origin)?value.origin:Date.now();
+    const dividerId=await appendMarkdown(diary.id,'---');
+    let id;
+    try{id=await appendMarkdown(diary.id,connectionMarkdown({a,b,thought:value?.thought}));}
+    catch(error){try{await postJson('/api/block/deleteBlock',{id:dividerId});}catch{}throw error;}
+    try{await postJson('/api/attr/setBlockAttrs',{id,attrs:connectionBlockAttrs(a,b,value.edgeId,origin,dividerId)});}
+    catch(error){
+      try{await postJson('/api/block/deleteBlock',{id});}catch{}
+      try{await postJson('/api/block/deleteBlock',{id:dividerId});}catch{}
+      throw error;
+    }
+    return {id,docId:diary.id,dividerId,target:'daily'};
+  }
+  async function listConnections() {
+    const blocks=await query(`SELECT id, root_id, box, created, ial FROM blocks WHERE ial LIKE '%${CONNECTION_BLOCK_ATTR}%'`);
+    const edges=[];
+    for(const block of blocks){
+      const ial=block.ial||'';
+      if(attrFromIal(ial,CONNECTION_BLOCK_ATTR)!=='1')continue;
+      const a=attrFromIal(ial,'custom-pairsentence-a');
+      const b=attrFromIal(ial,'custom-pairsentence-b');
+      if(!validId(a)||!validId(b)||a===b)continue;
+      const attrEdge=attrFromIal(ial,'custom-pairsentence-edge');
+      const dividerId=attrFromIal(ial,'custom-pairsentence-divider');
+      const origin=Number(attrFromIal(ial,'custom-pairsentence-origin'));
+      edges.push({
+        id:validId(attrEdge)?attrEdge:block.id,
+        a,b,nativeId:block.id,nativeDocId:block.root_id,
+        nativeDividerId:validId(dividerId)?dividerId:undefined,
+        created:Number.isFinite(origin)&&origin>0?origin:createdTimestamp(block.created)
+      });
+    }
+    return {edges};
+  }
+  async function removeConnection(id, dividerId) {
+    if(!validId(id))throw new Error('原生连接块 ID 无效');
+    await postJson('/api/block/deleteBlock',{id});
+    if(validId(dividerId))await postJson('/api/block/deleteBlock',{id:dividerId});
+    return {id};
+  }
   return {read,save,async request(url,options) {
     if(url==='/api/state') {
       if(options?.method==='PUT'){if(!loaded)throw new Error('请先成功读取已有图谱，再保存');const value=JSON.parse(options.body);await save('graph',value);return {ok:true};}
       loaded=false;
       const value=await read('graph');loaded=true;return value;
     }
-    if(url==='/api/blocks')return {blocks:await query(`SELECT ${fields} FROM blocks WHERE type = 'p' AND length(trim(content)) > 15 ORDER BY random() LIMIT 160`)};
+    if(url==='/api/blocks')return {blocks:await query(`SELECT ${fields} FROM blocks WHERE type = 'p' AND length(trim(content)) > 15 AND COALESCE(ial, '') NOT LIKE '%custom-pairsentence%' AND root_id NOT IN (SELECT id FROM blocks WHERE type = 'd' AND (content = '${CONNECTION_DOC_TITLE}' OR ial LIKE '%custom-pairsentence-doc%')) ORDER BY random() LIMIT 160`)};
     if(url==='/api/sync') {
       const {ids}=JSON.parse(options.body);
       if(!Array.isArray(ids)||ids.some(id=>!/^[-\w]{1,80}$/.test(id)))throw new Error('块 ID 无效');
@@ -41,6 +154,18 @@ export function createPluginAdapter({name, fetcher = fetch, signal}) {
       for(let i=0;i<ids.length;i+=100)blocks.push(...await query(`SELECT ${fields} FROM blocks WHERE id IN (${ids.slice(i,i+100).map(id=>`'${id}'`).join(',')})`));
       return {blocks,checkedIds:ids};
     }
+    if(url==='/api/notebooks')return listNotebooks();
+    if(url==='/api/diary') {
+      const value=JSON.parse(options.body);
+      return value?.create?createDiary(value.notebook):diaryStatus(value.notebook);
+    }
+    if(url==='/api/connections') {
+      const value=JSON.parse(options.body);
+      if(options?.method==='POST')return createConnection(value);
+      if(options?.method==='DELETE')return removeConnection(value.id,value.dividerId);
+      throw new Error('未知的原生连接操作');
+    }
+    if(url==='/api/connections/list')return listConnections();
     throw new Error('未知操作');
   }};
 }

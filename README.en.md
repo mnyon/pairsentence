@@ -2,15 +2,13 @@
 
 Meet two note blocks at random.
 
-> One way to use it: read the two blocks and ask whether they are related, why, and in what way. Write it down, or shuffle to another pair. Later, revisit those records to expand, continue, discuss further, or remove them.
+> One way to use it: read the two blocks and ask whether they are related, why, and in what way. Write it down, or shuffle to another pair. A connection is written into the daily note you choose, where it remains readable, searchable, and linked through native backlinks.
 
-Where is your data, and is it safe? Everything is stored as JSON under `data/storage/petal/pairsentence/`, and uninstalling the plugin will not lose it.
+Where is your data? New connections live in your SiYuan daily note. Legacy JSON remains under `data/storage/petal/pairsentence/` and can be exported from Settings for archival. Import is not available in this version. If legacy connections are detected, the plugin offers to migrate them into today's daily note at startup.
 
 ## Gallery
 
 ![Desktop discovery: two fictional notes about reading and plants](docs/images/discover.png)
-
-![Dark association list: connections and thoughts between fictional notes](docs/images/graph.png)
 
 It also works on mobile.
 
