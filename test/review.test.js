@@ -2,33 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPluginAdapter} from '../src/adapters/siyuan/adapter.js';
 
-function reviewAdapter(docs=[],blocks=[]) {
+function reviewAdapter(docs=[]) {
   const statements=[];
   const adapter=createPluginAdapter({name:'pairsentence',fetcher:async(url,options)=>{
     assert.equal(url,'/api/query/sql');
     const statement=JSON.parse(options.body).stmt;statements.push(statement);
-    return Response.json({code:0,data:statement.includes("WHERE type = 'd' AND updated")?docs:blocks});
+    return Response.json({code:0,data:docs});
   }});
   return {adapter,statements};
 }
 
-test('review reads today documents and non-plugin text blocks in one request',async()=>{
+test('review reads today documents as a page-level list',async()=>{
   const docs=[{id:'doc-1',content:'笔记一',hpath:'/笔记一',box:'box-1',updated:'20261206184200'}];
-  const blocks=[{id:'block-1',root_id:'doc-1',content:'今天改过的段落',hpath:'/笔记一',box:'box-1',updated:'20261206184100'}];
-  const {adapter,statements}=reviewAdapter(docs,blocks);
+  const {adapter,statements}=reviewAdapter(docs);
   const result=await adapter.request('/api/review',{method:'POST',body:JSON.stringify({date:'20261206'})});
   assert.equal(result.date,'20261206');
   assert.deepEqual(result.docs,docs);
-  assert.deepEqual(result.blocks,blocks);
-  assert.equal(statements.length,2);
+  assert.equal(result.blocks,undefined);
+  assert.equal(statements.length,1);
   assert.match(statements[0],/type = 'd'/);
   assert.match(statements[0],/updated >= '20261206000000'/);
   assert.match(statements[0],/updated < '20261207000000'/);
   assert.match(statements[0],/ORDER BY updated DESC, id DESC/);
-  assert.match(statements[1],/type IN \('p', 'h', 'i', 'b', 'c', 'm', 't'\)/);
-  assert.match(statements[1],/NOT LIKE '%custom-pairsentence%'/);
-  assert.match(statements[1],/root_id NOT IN \(SELECT id FROM blocks WHERE type = 'd'/);
-  assert.match(statements[1],/updated >= '20261206000000'/);
+  assert.doesNotMatch(statements[0],/type IN \(/);
 });
 
 test('review date ranges cross month and year boundaries',async()=>{

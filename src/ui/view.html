@@ -1,7 +1,7 @@
 <div class="shell">
 
   <main>
-    <header class="topbar"><div class="workspace-navigation"><a class="brand" href="/" aria-label="PairSentence，首页"><span class="brand-mark">🌱</span><span>PairSentence</span></a><nav aria-label="思考视图"><button class="nav-item active" data-view="pair"><span>⌘</span>发现关联<span class="nav-dot"></span></button><button class="nav-item" id="diary-button"><span>☀</span>今日日记</button><button class="nav-item" id="review-button"><span>◷</span>今日回顾</button><button class="nav-item" data-view="settings"><span>⚙</span>设置</button></nav></div><div class="top-actions"><span id="save-status">工作空间已连接</span><button id="about-button" class="icon-button" aria-label="如何开始探索" title="如何开始探索">ⓘ</button></div></header>
+    <header class="topbar"><div class="workspace-navigation"><a class="brand" href="/" aria-label="PairSentence，首页"><span class="brand-mark">🌱</span><span>PairSentence</span></a><nav aria-label="思考视图"><button class="nav-item active" data-view="pair"><span>⌘</span>发现关联<span class="nav-dot"></span></button><button class="nav-item" id="diary-button"><span>☀</span>今日日记</button><button class="nav-item" id="review-button" data-view="review"><span>◷</span>今日回顾</button><button class="nav-item" data-view="settings"><span>⚙</span>设置</button></nav></div><div class="top-actions"><span id="save-status">工作空间已连接</span><button id="about-button" class="icon-button" aria-label="如何开始探索" title="如何开始探索">ⓘ</button></div></header>
     <section id="pair-view" class="view">
       <div class="session-bar"><div><span class="live-dot"></span><span id="pair-mode">正在打捞片段</span></div><div>本次已探索 <strong id="session-count">00</strong> 组<span class="divider">/</span>建立 <strong id="session-links">00</strong> 条关联</div></div>
 
@@ -18,7 +18,18 @@
       <div id="settings-preview" class="pair-stage settings-preview" aria-label="动画预览"><article class="paragraph-card"><span class="fragment-number">片段 A</span><p>一个念头，</p></article><article class="paragraph-card"><span class="fragment-number">片段 B</span><p>与另一个念头相遇。</p></article></div></section>
       <section class="settings-card"><div class="backup-section"><h3>日记</h3><p>联想会写入这里选定的笔记本中的今日日记。不会自动创建日记；如果今天还没有日记，插件会先询问。</p><label class="settings-label">日记笔记本<select id="diary-notebook-select" aria-label="选择日记笔记本"><option value="">请选择笔记本</option></select></label><p id="diary-status" class="diary-status">尚未检查今日日记。</p><div class="backup-actions"><button id="open-diary-button" class="quiet-button">打开今日日记</button><button id="create-diary-button" class="quiet-button">创建今日日记</button></div><p class="settings-help">配置保存在工作空间插件数据中，会随思源同步到其他设备。</p></div></section>
       <section class="settings-card"><div class="backup-section"><h3>旧数据</h3><p>旧 JSON 数据仅供导出归档，本版不提供导入。旧联想可以迁移到今天日记中的原生连接块。</p><p id="migration-status-settings" class="diary-status"></p><div class="backup-actions"><button id="settings-export" class="quiet-button">↓ 导出旧数据</button><button id="migrate-button" class="quiet-button">迁移旧联想</button></div></div><p class="uninstall-note">普通卸载会保留旧数据、日记和设置，在同一工作空间重新安装后可继续使用。手动删除插件数据目录会丢失旧数据，建议卸载前先导出。思源笔记原文不受影响。</p></section>
-    </section></main>
+    </section>
+
+    <section id="review-view" class="view settings-view" hidden>
+      <div class="page-heading"><div><div class="eyebrow">A DAY IN NOTES</div><h1>今日回顾<span>。</span></h1><p>今天修改过的笔记，按页面时间排序。</p></div></div>
+      <section class="settings-card review-card">
+        <div class="review-toolbar"><span id="review-date"></span><div class="review-actions"><button id="review-order" class="quiet-button" aria-pressed="true">最新在前 ↓</button><button id="review-refresh" class="quiet-button">刷新</button></div></div>
+        <p id="review-summary" class="review-summary" role="status" aria-live="polite">正在整理今天的修改…</p>
+        <div id="review-list" class="review-list"></div>
+        <p class="review-note">按本机已同步的数据整理；未同步的设备不会出现在这里。</p>
+      </section>
+    </section>
+  </main>
 </div>
 <div id="toast" class="toast" role="status"></div>
 
@@ -30,5 +41,3 @@
 <dialog id="daily-note-dialog" aria-labelledby="daily-note-heading"><button class="dialog-close icon-button" aria-label="关闭">×</button><h2 id="daily-note-heading">创建今日日记？</h2><p id="daily-note-text">今天还没有日记。是否创建今日日记并写入这条联想？</p><div class="link-dialog-actions"><button id="daily-note-cancel" class="quiet-button">取消</button><button id="daily-note-create" class="primary-button">创建并写入</button></div></dialog>
 
 <dialog id="migration-dialog" aria-labelledby="migration-heading"><button class="dialog-close icon-button" aria-label="稍后处理">×</button><h2 id="migration-heading">把旧联想带进今天</h2><p id="migration-count">检测到旧联想。</p><p>旧思考和关联会写入今天日记中的原生连接块。旧 JSON 数据会保留，可以随时导出。今天日记不存在时会先询问是否创建。</p><p id="migration-status" class="diary-status"></p><div class="backup-actions"><button id="migration-export" class="quiet-button">↓ 导出旧数据</button><button id="migration-later" class="quiet-button">稍后</button><button id="migration-start" class="primary-button">开始转换</button></div></dialog>
-
-<dialog id="review-dialog" aria-labelledby="review-heading"><button class="dialog-close icon-button" aria-label="关闭">×</button><div class="eyebrow">A DAY IN NOTES</div><h2 id="review-heading">今日回顾</h2><p id="review-summary" class="review-summary" role="status" aria-live="polite">正在整理今天的修改…</p><div class="review-toolbar"><span id="review-date"></span><button id="review-refresh" class="quiet-button">刷新</button></div><div id="review-list" class="review-list"></div><p class="review-note">按本机已同步的数据整理；未同步的设备不会出现在这里。</p></dialog>

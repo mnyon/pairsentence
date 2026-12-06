@@ -2,16 +2,20 @@ name: Check
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
-      - run: npm run build
+      - run: npm ci
+      - run: npm run check
       - uses: actions/upload-artifact@v4
         with:
           name: pairsentence-plugin

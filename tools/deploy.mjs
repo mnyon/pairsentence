@@ -52,7 +52,7 @@ function help() {
 如果目录里已有其他名称的 plugin.json，脚本会拒绝覆盖；确需覆盖请加 --force。`;
 }
 
-function main() {
+async function main() {
   const options=parseArgs(process.argv.slice(2));
   if(options.help){console.log(help());return;}
   let target;
@@ -64,7 +64,7 @@ function main() {
     console.error('示例：npm run deploy -- --to "G:\\TempTest\\SiYuanCache\\data\\plugins\\pairsentence"');
     process.exitCode=1;return;
   }
-  const files=packageFiles();
+  const files=await packageFiles();
   if(options.dryRun){
     console.log(`目标：${target}`);
     console.log(`将写入 ${Object.keys(files).length} 个文件：${Object.keys(files).join(', ')}`);
@@ -76,4 +76,6 @@ function main() {
   console.log('请在思源中重新加载插件或重启思源。');
 }
 
-if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url)main();
+if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
+  main().catch(error=>{console.error(error);process.exitCode=1;});
+}

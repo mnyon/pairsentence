@@ -1,22 +1,52 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
-const plain=source=>source.replace(/^import .*?;\r?\n/gm,'').replace(/^export /gm,'');
+export const ENTRY_FILE = 'plugin/shell.cjs';
+export const ASSET_MODULE = 'virtual:pairsentence-assets';
+export const STYLE_FILES = ['ui/style.css', 'ui/settings.css', 'ui/mobile.css'];
+export const VIEW_FILE = 'ui/view.html';
 
-// Bundle maintained plugin sources directly; no alternate distribution transforms.
-// File order defines the concatenation order; keep it topological.
-export function buildPlugin() {
-  const css=read('src/ui/style.css')+'\n'+read('src/ui/settings.css')+'\n'+read('src/ui/mobile.css');
-  const html=read('src/ui/view.html');
+const source=file=>read(`src/${file}`);
+function pluginAssets() {
+  const css=STYLE_FILES.map(source).join('\n');
+  const html=source(VIEW_FILE);
   const icon='data:image/png;base64,'+fs.readFileSync(path.join(root,'plugin/icon.png')).toString('base64');
-  const core=['domain/engine.js','adapters/siyuan/navigation.js','adapters/siyuan/connection.js','domain/validation.js','usecases/application.js','ui/motion.js'].map(file=>plain(read(`src/${file}`))).join('\n');
-  const view=core+'\n'+plain(read('src/ui/app.js'));
-  return 'const PLUGIN_ICON='+JSON.stringify(icon)+';\nconst PLUGIN_CSS='+JSON.stringify(css)+';\nconst PLUGIN_HTML='+JSON.stringify(html)+';\n'+read('src/plugin/shell.cjs')
-    .replace('/* PAIRSENTENCE_VIEW */',view)
-    .replace('/* PAIRSENTENCE_ADAPTER */',plain(read('src/adapters/siyuan/adapter.js'))+'\n'+plain(read('src/adapters/host/mobile-input.js')));
+  return {PLUGIN_ICON:icon,PLUGIN_CSS:css,PLUGIN_HTML:html};
 }
+const assetPlugin = assets => ({
+  name:'pairsentence-assets',
+  setup(build) {
+    build.onResolve({filter:new RegExp(`^${ASSET_MODULE}$`)}, args=>({path:args.path,namespace:'pairsentence'}));
+    build.onLoad({filter:/.*/,namespace:'pairsentence'},()=>({contents:`module.exports=${JSON.stringify(assets)};`,loader:'js'}));
+  }
+});
+
+// Bundle the real module graph with esbuild. The SiYuan host module stays
+// external; CSS/HTML/icon are supplied as a virtual CommonJS module.
+let bundlePromise;
+export function buildBundle() {
+  // SiYuan's Electron runtime may lag the development Node version; emit
+  // conservative syntax while keeping Node 22 for local tooling.
+  bundlePromise ??= build({
+    absWorkingDir:root,
+    entryPoints:[`src/${ENTRY_FILE}`],
+    bundle:true,
+    write:false,
+    metafile:true,
+    format:'cjs',
+    platform:'node',
+    target:'node18',
+    charset:'utf8',
+    external:['siyuan'],
+    logLevel:'silent',
+    plugins:[assetPlugin(pluginAssets())]
+  }).then(result=>({code:result.outputFiles[0].text,metafile:result.metafile}));
+  return bundlePromise;
+}
+export const buildPlugin = async () => (await buildBundle()).code;
 // A dependency-free ZIP writer (stored entries, UTF-8 names).
 export function zipFiles(files) {
   let offset=0;const chunks=[],central=[];
@@ -32,13 +62,21 @@ export function zipFiles(files) {
 }
 // Package READMEs are generated from the repository README files: the bundle
 // carries no docs/images, so relative image paths would break in the listing.
-export function packageFiles() {
+export async function packageFiles() {
   const manifest=JSON.parse(read('plugin/plugin.json'));
   const repo=String(manifest.url||'').replace(/\/+$/,'');
-  const imageBase=/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(repo)?repo.replace('https://github.com/','https://raw.githubusercontent.com/')+'/main/':'';
-  const localized=file=>read(file).replaceAll('docs/images/',`${imageBase}docs/images/`);
+  const github=/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(repo);
+  const imageBase=github?repo.replace('https://github.com/','https://raw.githubusercontent.com/')+'/main/':'';
+  const docBase=github?`${repo}/blob/main/`:'';
+  const localized=file=>{
+    let text=read(file).replaceAll('docs/images/',`${imageBase}docs/images/`);
+    // The package carries no repository docs, so Markdown links to them must
+    // leave the bundle as absolute GitHub links.
+    if(github)text=text.replace(/\]\((?!https?:|#|mailto:)([^)]+)\)/g,(match,target)=>`](${docBase}${target})`);
+    return text;
+  };
   return {
-    'index.js':buildPlugin(),
+    'index.js':await buildPlugin(),
     'index.css':'/* Styles are scoped inside the PairSentence view. */\n',
     'plugin.json':read('plugin/plugin.json'),
     'icon.png':fs.readFileSync(path.join(root,'plugin/icon.png')),
@@ -49,11 +87,14 @@ export function packageFiles() {
     'THIRD-PARTY-NOTICES.md':read('plugin/THIRD-PARTY-NOTICES.md')
   };
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
-  const files=packageFiles();
+async function main() {
+  const files=await packageFiles();
   const out=path.join(root,'dist','pairsentence');
   fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
   for(const [name,data] of Object.entries(files))fs.writeFileSync(path.join(out,name),data);
   fs.writeFileSync(path.join(root,'dist','package.zip'),zipFiles(files));
   console.log('已生成 dist/pairsentence 和 dist/package.zip');
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  main().catch(error=>{console.error(error);process.exitCode=1;});
 }

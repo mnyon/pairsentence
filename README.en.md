@@ -18,3 +18,15 @@ It also works on mobile.
   <img src="docs/images/mobile-reading.png" width="300" alt="Mobile narrow layout: reading two demo fragments stacked vertically">
   <img src="docs/images/mobile-thought.png" width="300" alt="Mobile narrow layout: revisiting the source and writing a thought inline">
 </p>
+
+## Development
+
+Requires Node.js 22+. The plugin has no runtime dependencies; development tools are installed with `npm ci`.
+
+```powershell
+npm ci
+npm run check   # run all tests and build
+npm run build
+```
+
+See the [development notes](docs/for-developer.md), [design decisions](docs/decisions.md), and [recent agent handoff](Agent.md). AI and automation agents should start with [AGENTS.md](AGENTS.md).

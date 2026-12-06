@@ -18,3 +18,15 @@
   <img src="docs/images/mobile-reading.png" width="300" alt="手机窄屏布局：上下阅读两个演示片段">
   <img src="docs/images/mobile-thought.png" width="300" alt="手机窄屏布局：回看原文并在页内填写思考">
 </p>
+
+## 开发
+
+需要 Node.js 22+，运行时无第三方依赖；开发工具通过 `npm ci` 安装。
+
+```powershell
+npm ci
+npm run check   # 运行全部测试并构建
+npm run build
+```
+
+架构、数据契约、测试地图和发布流程见 [开发说明](docs/for-developer.md)，设计取舍见 [决策记录](docs/decisions.md)，最近变更见 [Agent.md](Agent.md)。AI 与自动化代理请先读 [AGENTS.md](AGENTS.md)。

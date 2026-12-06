@@ -42,7 +42,7 @@ test('right sidebar launcher opens a normal tab before the host can split the do
     addTab(options){this.tab=options;}
   }
   const module={exports:{}};
-  vm.runInNewContext(buildPlugin(),{module,document,AbortController,fetch,require:()=>({Plugin,getFrontend:()=> 'desktop',openTab:async options=>tabs.push(options),toggleRightDock:value=>dockCalls.push(value),showMessage:message=>assert.fail(message)})});
+  vm.runInNewContext(await buildPlugin(),{module,document,AbortController,fetch,require:()=>({Plugin,getFrontend:()=> 'desktop',openTab:async options=>tabs.push(options),toggleRightDock:value=>dockCalls.push(value),showMessage:message=>assert.fail(message)})});
   const plugin=new module.exports();plugin.onload();
   assert.equal(plugin.dock.config.position,'RightTop');
   assert.equal(plugin.dock.config.show,false);
@@ -63,8 +63,8 @@ test('right sidebar launcher opens a normal tab before the host can split the do
   assert.deepEqual(dockCalls,['outline']);
   plugin.onunload();assert.ok(removed);assert.equal(listeners.size,0);
 });
-test('plugin package parses, omits external connections and exposes lifecycle',()=>{
-  const source=buildPlugin();assert.doesNotThrow(()=>new vm.Script(source));
+test('plugin package parses, omits external connections and exposes lifecycle',async()=>{
+  const source=await buildPlugin();assert.doesNotThrow(()=>new vm.Script(source));
   for(const unwanted of ['GM.xmlHttpRequest','添加思源来源','source-token','normalizeSources','127.0.0.1','readConfig('])assert.ok(!source.includes(unwanted),unwanted);
   const module={exports:{}};vm.runInNewContext(source,{module,require:()=>({Plugin:class {}})});
   const plugin=new module.exports();assert.equal(typeof plugin.onDataChanged,'function');assert.equal(typeof plugin.onunload,'function');

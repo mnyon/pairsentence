@@ -4,6 +4,11 @@ import {validateState} from '../domain/validation.js';
 import {motionPreference,saveMotion,playMotion,motionNames} from './motion.js';
 import {blockHref} from '../adapters/siyuan/navigation.js';
 
+/* UI controller: projects application snapshots into the page and orchestrates
+ * dialogs, review, migration, motion and theme. It never mutates the graph;
+ * every write goes through the application object below.
+ * Sections: ports -> pair judgment -> sync -> settings/diary -> review ->
+ * dialogs/migration -> motion/theme -> lifecycle. */
 export function startPairSentence(document,window,localStorage,setInterval,setTimeout,adapter) {
 const request=(...args)=>adapter.request(...args);
 const $ = s => document.querySelector(s);
@@ -14,7 +19,7 @@ let sessionCount = 0, sessionLinks = 0, undo = null, toastTimer;
 let motionMode = motionPreference();
 let diaryNotebook = localStorage.getItem(DIARY_KEY) || '', notebooks = [], currentDiaryStatus = null;
 let pendingAction = null, migrationPrompted = false, setupPrompted = false;
-let reviewing = false, reviewSeq = 0;
+let reviewing = false, reviewSeq = 0, reviewData = null, reviewOrder = 'desc';
 
 function toast(message) { $('#toast').textContent = message; $('#toast').classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 4200); }
 async function api(url, options) { return request(url, options); }
@@ -52,6 +57,7 @@ const application = createApplication({gentle:true,
 });
 
 function updateReadModel(){state=application.snapshot();counters();$('#undo-button').hidden=!application.canUndo();updateMigrationUi();}
+// --- Pair discovery and judgment ---
 function reportFailure(error, fallback='操作未完成，请重试') {
   toast(error.saveFailure ? '保存失败，内容已保留，请重试' : `${error.message}，${fallback}`);
 }
@@ -129,6 +135,7 @@ async function perform(action, options={}) {
   } catch (e) { reportFailure(e,'本次判断尚未提交'); }
   finally { busy = false; setDecisionDisabled(false);$('#thought').disabled=false; }
 }
+// --- Workspace sync ---
 async function sync() {
   if (syncing || busy || previewing || !ready || $('#thought').value || document.querySelector('dialog[open]')) return;
   syncing = true;
@@ -149,12 +156,14 @@ async function sync() {
   } catch (e) { reportFailure(e); }
   finally { syncing = false; }
 }
+// --- Settings and diary ---
 function switchView(next) {
-  if(busy || previewing || !['pair','settings'].includes(next))return;
+  if(busy || previewing || !['pair','settings','review'].includes(next))return;
   view = next;
   for (const el of document.querySelectorAll('[data-view]')) el.classList.toggle('active', el.dataset.view === next);
-  $('#pair-view').hidden = next !== 'pair'; $('#settings-view').hidden = next !== 'settings';
+  $('#pair-view').hidden = next !== 'pair'; $('#settings-view').hidden = next !== 'settings'; $('#review-view').hidden = next !== 'review';
   if (next === 'settings') { loadNotebooks(); refreshDiaryStatus(); }
+  else if (next === 'review') loadReview();
 }
 function renderNotebookOptions() {
   const options = ['<option value="">请选择笔记本</option>', ...notebooks.map(n =>
@@ -221,81 +230,69 @@ async function createDiaryOnly() {
   finally{busy=false;}
   if(currentDiaryStatus?.exists)await openDiary();
 }
+// --- Today's review ---
+function updateReviewOrderButton() {
+  const button = $('#review-order');
+  if (!button) return;
+  const newestFirst = reviewOrder === 'desc';
+  button.textContent = newestFirst ? '最新在前 ↓' : '最早在前 ↑';
+  button.setAttribute('aria-pressed', String(newestFirst));
+  button.title = newestFirst ? '切换为最早在前' : '切换为最新在前';
+}
 function renderReview(data) {
-  const docs = Array.isArray(data?.docs) ? data.docs : [];
-  const blocks = Array.isArray(data?.blocks) ? data.blocks : [];
-  const docById = new Map(docs.map(doc => [doc.id, doc]));
-  const docsWithBlocks = new Set();
-  const events = [];
-  for (const block of blocks) {
-    if (!block?.root_id) continue;
-    docsWithBlocks.add(block.root_id);
-    const doc = docById.get(block.root_id) || {id:block.root_id, content:'', hpath:block.hpath || ''};
-    events.push({id:block.id, rootId:block.root_id, updated:block.updated, doc, snippet:block.content});
-  }
-  for (const doc of docs) {
-    if (!docsWithBlocks.has(doc.id)) events.push({id:doc.id, rootId:doc.id, updated:doc.updated, doc, snippet:''});
-  }
-  events.sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')) || String(b.id).localeCompare(String(a.id)));
-  const shown = events.slice(0, 300);
-  const noteCount = new Set(events.map(event => event.rootId)).size;
+  reviewData = data;
+  const docs = Array.isArray(data?.docs) ? [...data.docs] : [];
+  const direction = reviewOrder === 'desc' ? -1 : 1;
+  docs.sort((a, b) => direction * (String(a.updated || '').localeCompare(String(b.updated || '')) || String(a.id || '').localeCompare(String(b.id || ''))));
+  const latest = docs.reduce((value, doc) => String(doc.updated || '') > value ? String(doc.updated) : value, '');
   $('#review-date').textContent = dayLabel(data?.date || todayStamp());
-  $('#review-summary').textContent = events.length
-    ? `今天修改了 ${noteCount} 篇笔记${blocks.length ? ` · ${blocks.length} 个片段` : ''} · 最后更新 ${clock(events[0].updated)}`
+  updateReviewOrderButton();
+  $('#review-summary').textContent = docs.length
+    ? `今天修改了 ${docs.length} 篇笔记${latest ? ` · 最后更新 ${clock(latest)}` : ''}`
     : '今天还没有被修改的笔记。';
-  if (!events.length) {
-    $('#review-list').innerHTML = '<div class="review-empty"><span class="rest-symbol">◷</span><p>白天在任一设备修改笔记并同步后，这里会按时间出现。</p><button class="quiet-button" data-review-retry>再看一次</button></div>';
+  if (!docs.length) {
+    $('#review-list').innerHTML = '<div class="review-empty"><span class="rest-symbol">◷</span><p>白天在任一设备修改笔记并同步后，这里会按页面时间出现。</p><button class="quiet-button" data-review-retry>再看一次</button></div>';
     return;
   }
-  $('#review-list').innerHTML = shown.map(event => {
-    const name = excerpt(event.doc.content) || title(event.doc) || '未命名文档';
-    const path = event.doc.hpath || '';
-    const snippet = excerpt(event.snippet);
-    let href = '';
-    try { href = blockHref(event.doc); } catch { href = ''; }
-    let blockLink = '';
-    try { if (event.id !== event.rootId) blockLink = blockHref({id:event.id}); } catch { blockLink = ''; }
+  const shown = docs.slice(0, 300);
+  $('#review-list').innerHTML = shown.map(doc => {
+    const name = excerpt(doc.content) || title(doc) || '未命名文档';
+    const path = doc.hpath || '';
+    let href;
+    try { href = blockHref(doc); } catch { href = ''; }
     const nameMarkup = href ? `<a class="review-title" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>` : `<span class="review-title">${esc(name)}</span>`;
-    const openMarkup = blockLink
-      ? `<a class="review-open" href="${esc(blockLink)}" target="_blank" rel="noopener noreferrer">定位片段 ↗</a>`
-      : href ? `<a class="review-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">打开笔记 ↗</a>` : '';
-    return `<article class="review-entry"><span class="review-time">${esc(clock(event.updated))}</span><div><div class="review-entry-head">${nameMarkup}</div>${path ? `<div class="review-path" title="${esc(path)}">${esc(path)}</div>` : ''}${snippet ? `<p class="review-snippet">${esc(snippet)}</p>` : ''}${openMarkup}</div></article>`;
-  }).join('') + (events.length > shown.length ? `<div class="review-more">今天还有 ${events.length - shown.length} 条更早的修改，仅显示最近 ${shown.length} 条。</div>` : '');
+    const openMarkup = href ? `<a class="review-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">打开笔记 ↗</a>` : '';
+    return `<article class="review-entry"><span class="review-time">${esc(clock(doc.updated))}</span><div><div class="review-entry-head">${nameMarkup}</div>${path ? `<div class="review-path" title="${esc(path)}">${esc(path)}</div>` : ''}${openMarkup}</div></article>`;
+  }).join('') + (docs.length > shown.length ? `<div class="review-more">今天还有 ${docs.length - shown.length} 篇笔记未显示，仅显示 ${shown.length} 篇。</div>` : '');
 }
 async function loadReview() {
   if (reviewing) return;
   const seq = ++reviewSeq, day = todayStamp();
   reviewing = true;
+  reviewData = null;
   $('#review-date').textContent = dayLabel(day);
   $('#review-summary').textContent = '正在整理今天的修改…';
   $('#review-list').innerHTML = '<div class="review-empty"><span class="spinner"></span><p>正在读取本工作空间今天修改过的笔记…</p></div>';
   $('#review-refresh').disabled = true;
+  $('#review-order').disabled = true;
   try {
     const data = await api('/api/review', {method:'POST', body:JSON.stringify({date:day})});
     if (seq !== reviewSeq) return;
     renderReview(data);
   } catch (error) {
     if (seq !== reviewSeq) return;
+    reviewData = null;
     $('#review-summary').textContent = '今日回顾暂时没有读到。';
     $('#review-list').innerHTML = `<div class="review-empty"><p>${esc(error.message)}</p><button class="quiet-button" data-review-retry>重试</button></div>`;
   } finally {
     if (seq === reviewSeq) {
       reviewing = false;
       $('#review-refresh').disabled = false;
+      $('#review-order').disabled = false;
     }
   }
 }
-function openReview() {
-  if (busy || syncing || previewing) return;
-  if ($('#thought').value.trim()) { toast('请先保存或清空当前思考，再打开今日回顾'); return; }
-  closeThought();
-  for (const selector of ['#about-dialog','#notebook-dialog','#daily-note-dialog','#migration-dialog']) {
-    const dialog = $(selector);
-    if (dialog?.open) dialog.close();
-  }
-  if (!$('#review-dialog').open) $('#review-dialog').showModal();
-  loadReview();
-}
+// --- Dialogs, migration and export ---
 function openNotebookDialog(action) {
   pendingAction=action;
   closeThought();
@@ -365,6 +362,7 @@ function exportLegacyData(){
   a.href=url;a.download=`PairSentence-旧数据-${day}.json`;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+// --- Motion and theme ---
 function setDecisionDisabled(disabled) { for(const id of ['link-button','confirm-link','skip-button','preview-motion']) $('#'+id).disabled=disabled; }
 function updateMotionButtons() {
   document.querySelectorAll('[data-motion]').forEach(b=>{const selected=b.dataset.motion===motionMode;b.setAttribute('aria-pressed',String(selected));});
@@ -377,19 +375,22 @@ async function previewMotion() {
   finally { previewing=false;setDecisionDisabled(false); }
 }
 
+// --- Event wiring ---
 $('#link-button').onclick=beginLink;
 $('#skip-button').onclick=()=>perform('skip');
 $('#confirm-link').onclick=()=>perform('link');
 $('#thought-dialog').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();perform('link');}});
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => switchView(b.dataset.view));
 $('#diary-button').onclick=openDiary;
-$('#review-button').onclick=openReview;
 $('#review-refresh').onclick=loadReview;
+$('#review-order').onclick=()=>{
+  if(reviewing)return;
+  reviewOrder=reviewOrder==='desc'?'asc':'desc';
+  if(reviewData)renderReview(reviewData);else updateReviewOrderButton();
+};
 $('#review-list').addEventListener('click',event=>{
-  if(event.target.closest?.('[data-review-retry]')){loadReview();return;}
-  if(event.target.closest?.('a[href^="siyuan://blocks/"]'))$('#review-dialog').close();
+  if(event.target.closest?.('[data-review-retry]'))loadReview();
 });
-$('#review-dialog').addEventListener('close',()=>{reviewSeq++;reviewing=false;});
 $('#about-button').onclick=()=>$('#about-dialog').showModal();
 document.querySelectorAll('.dialog-close,.dialog-done').forEach(b => b.onclick = () => b.closest('dialog').close());
 $('#notebook-save').onclick=async()=>{
@@ -461,6 +462,7 @@ function setTheme(theme){
 $('#theme-select').onchange=e=>setTheme(e.target.value);
 setTheme(localStorage.getItem('pairsentence-theme')||'auto');
 
+// --- Lifecycle ---
 $('#undo-button').onclick = async () => {
   if (!undo || busy || syncing || previewing) return;
   busy=true;setDecisionDisabled(true);

@@ -1,5 +1,7 @@
 # PairSentence 开发说明
 
+> AI 与自动化代理先读 [AGENTS.md](../AGENTS.md)；设计取舍见 [decisions.md](decisions.md)；文档索引见 [README.md](README.md)。
+
 ## 项目结构
 
 源码统一放在根目录 `src/` 下；插件清单、构建脚本和发布资源保留在 `plugin/`，构建产物输出到 `dist/`。
@@ -38,16 +40,26 @@ PairSentence/
 │  ├─ review.test.js
 │  ├─ native-connection.test.js
 │  ├─ ui-layout.test.js
-│  └─ architecture.test.js      # 分层与耦合守卫
+│  ├─ architecture.test.js      # 分层、esbuild 模块图、依赖与版本守卫
+│  ├─ ui-app.test.js            # happy-dom 桌面 UI 流程
+│  ├─ version.test.js           # 包、插件与标签版本一致性
+│  └─ docs.test.js              # 本地文档链接守卫
 ├─ plugin/                      # 插件元数据、构建和发布资源
-│  ├─ build.mjs                 # 按分层清单打包目录与 ZIP 发布包
+│  ├─ build.mjs                 # esbuild 打包、包内 README 与 ZIP 发布包
 │  ├─ plugin.json               # 插件清单
 │  ├─ icon.svg / icon.png       # 插件图标
 │  └─ 许可证与第三方声明
-├─ docs/                        # 开发、安装和发布文档
+├─ docs/                        # 文档索引、开发、使用与设计决策
 ├─ .github/workflows/           # CI 检查与发布工作流
 ├─ dist/                        # 构建生成目录，不应直接编辑
+├─ .editorconfig                # 编码、换行与缩进约定
+├─ .gitattributes               # 文本 LF、图片/压缩包二进制
+├─ .nvmrc                       # Node 22
+├─ eslint.config.js              # ESLint flat config
+├─ AGENTS.md                    # AI / 自动化代理入口
+├─ Agent.md                     # 最近变更与交接状态
 ├─ package.json                 # npm 脚本与项目元数据
+├─ package-lock.json            # 开发工具锁定版本
 ├─ README.md                    # 项目概览（中文，GitHub 首页）
 ├─ README.en.md                 # 英文说明（集市默认）
 └─ LICENSE                      # 项目许可证
@@ -64,13 +76,13 @@ PairSentence/
 - `src/ui/motion.js`：交互动效，不参与持久化决策。
 - `src/plugin/shell.cjs`：思源生命周期、原生页签、移动全屏与同步通知。
 - `src/adapters/siyuan/adapter.js`：当前工作空间 API、插件存储与原生连接块写入。
-- `src/ui/app.js` 中的「今日回顾」读取今天修改过的文档和文本块，按 `blocks.updated` 展示；只读，不写入笔记。
+- `src/ui/app.js` 中的「今日回顾」读取今天修改过的文档，按页面 `updated` 排序并以普通视图展示；只读，不写入笔记。
 - `src/adapters/siyuan/connection.js`：原生连接块的短引用、思考文本转义和属性构建。
 - `src/adapters/host/mobile-input.js`：隔离页面中输入框的手机焦点与键盘桥接。
-- `plugin/build.mjs`：按分层清单打包 `src/` 插件源文件，并由根目录 README 生成包内说明，生成目录和标准 ZIP。
+- `plugin/build.mjs`：用 esbuild 从 `src/plugin/shell.cjs` 打包真实模块图，并由根目录 README 生成包内说明，生成目录和标准 ZIP。`siyuan` 保持 external，CSS/HTML/图标通过虚拟资源模块注入。
 - 包内说明在构建时生成：`README.en.md` → 包内 `README.md`（default），`README.md`（中文）→ 包内 `README.zh-CN.md`；图片改写为 `main` 分支的绝对 URL。不要另建 `plugin/README.md`，也不要提交生成的副本。
 
-运行 `npm test`（等价于 `node --test`）检查领域、用例、输入处理、存储、打包和分层约束；运行 `npm run build` 生成 `dist/pairsentence/` 和 `dist/package.zip`。无需安装依赖。不要编辑生成文件。
+先运行 `npm ci` 安装开发工具。`npm run check` 会执行 ESLint、带覆盖率门槛的测试和构建，检查领域、用例、输入处理、存储、打包、分层与文档链接，并生成 `dist/pairsentence/` 和 `dist/package.zip`。不要编辑生成文件。
 
 ## 配对与保存
 
@@ -110,14 +122,13 @@ PairSentence/
 
 ## 今日回顾
 
-顶栏「今日回顾」是只读的跨设备修改汇总，不依赖 `recent-doc.json`（后者是本机浏览历史，且被同步排除）。
+顶栏「今日回顾」是只读的跨设备修改汇总，作为普通视图切换，不打开弹窗；不依赖 `recent-doc.json`（后者是本机浏览历史，且被同步排除）。
 
 - `/api/review` 接收 `{date:"YYYYMMDD"}`，严格校验真实日期后再拼接 SQL。
 - 文档查询使用 `blocks.type = 'd' AND updated` 的当天范围，并按 `updated DESC, id DESC` 排序；排除旧版 PairSentence 联想文档。
-- 片段查询使用 `blocks.updated` 的同一范围，保留段落、标题、列表项、引用、代码、公式、表格等文本块，排除带 `custom-pairsentence` 的插件连接块。
-- 返回 `{date, docs, blocks}`；界面以文本块为时间线，文档没有可用文本块时按文档时间补一条，最多显示最近 300 条。
+- 返回 `{date, docs}`；界面以页面为单位渲染，按文档 `updated` 支持正序/倒序，最多显示 300 篇。
 - 数据只代表本机已经同步的内容；`updated` 是创建/编辑设备写入的本地时间字符串，不含时区，跨时区时顺序可能偏移。
-- 同一个块多次编辑只保留最后一次时间，因此它不是逐次编辑审计日志，也没有设备来源字段。
+- 同一篇笔记多次编辑只保留最后一次时间，因此它不是逐次编辑审计日志，也没有设备来源字段。
 
 ## 手机界面
 
@@ -145,7 +156,7 @@ src/plugin/shell.cjs
         -> 思源文件 API / SQL API
 ```
 
-`plugin/build.mjs` 会在构建时将 `src/domain/engine.js`、`src/domain/validation.js`、`src/usecases/application.js`、`src/ui/motion.js`、`src/adapters/siyuan/connection.js`、`src/adapters/siyuan/navigation.js` 和 `src/ui/app.js` 内联到单个 `index.js` 中。`dist/` 是生成目录，不应直接编辑。
+`plugin/build.mjs` 用 esbuild 从 `src/plugin/shell.cjs` 入口打包完整模块图（domain、usecases、ui、adapters）到单个 `index.js`；CSS、HTML 和图标通过虚拟资源模块注入。`dist/` 是生成目录，不应直接编辑。
 
 ### 业务逻辑集中位置
 
@@ -157,7 +168,7 @@ src/plugin/shell.cjs
 
 因此，修改业务规则时优先查看 `src/domain/engine.js`；修改保存、同步、撤销、并发、日记写入或迁移行为时查看 `src/usecases/application.js`；修改按钮和页面交互时才进入 `src/ui/app.js`。
 
-`test/architecture.test.js` 会守卫这条分层线：`domain/` 与 `usecases/` 中不得出现 `document`、`window`、`localStorage`、`fetch`、`siyuan` 等宿主或传输 API，且导入只能指向内层目录；构建清单引用的源文件必须真实存在。
+`test/architecture.test.js` 会守卫这条分层线：`domain/` 与 `usecases/` 中不得出现 `document`、`window`、`localStorage`、`fetch`、`siyuan` 等宿主或传输 API，且导入只能指向内层目录；esbuild metafile 必须覆盖 `src/` 下所有运行时源文件，构建产物只能保留 `siyuan` 一个运行时 `require`。
 
 ### 核心数据流
 
@@ -191,6 +202,51 @@ src/plugin/shell.cjs
 
 图谱、旧数据和偏好均保存在 `data/storage/petal/pairsentence/`。原始思源笔记只读；新联想写入日记，旧数据保留在 JSON 中供导出。
 
+### 状态与端口契约
+
+持久化对象（`src/domain/validation.js` 是最终校验器）：
+
+| 字段 | 类型 | 约定 |
+| --- | --- | --- |
+| `version` | `1` | 当前只接受 `1` |
+| `nodes` | `Record<string, Node>` | 键必须等于 `node.id`，ID 仅允许 `[\w-]{1,80}` |
+| `edges` | `Edge[]` | 当前有效关联索引；新边 `thought` 必须为空字符串 |
+| `legacyEdges` | `Edge[]?` | 旧联想归档，保留 `thought`，可引用已删除片段 |
+| `history` | `Record<string, History>` | 键为两个 ID 排序后用 `\|` 连接 |
+| `stats` | `{decisions:number}` | 判断次数 |
+| `lastSync` | `number?` | 最近同步时间 |
+
+```text
+Node    = {id, content, type?, hpath?, updated?, seen?, failures?, quarantineUntil?, deleted?}
+Edge    = {id, a, b, created, thought, nativeId?, nativeDocId?, nativeDividerId?, nativeTarget?, migrated?}
+History = {action:'link'|'reject'|'skip', until:number, skips?:number}
+```
+
+应用端口（`src/usecases/application.js` 只依赖这些能力）：
+
+| 端口 | 方法 | 契约 |
+| --- | --- | --- |
+| `repository` | `load()` / `save(state)` | `load` 返回 `GraphState \| null`；`save` 成功才算提交 |
+| `fragments` | `random()` / `lookup(ids, nodes)` | 返回工作空间块快照；`lookup` 返回 `{blocks, checkedIds}` |
+| `connections` | `status` / `create` / `list` / `remove` | 日记状态与原生连接块；`create` 成功后才保存边 |
+| `validate` | `validate(state)` | 抛出 `Error` 表示拒绝；不负责修复 |
+| `now` / `random` | `() => number` | 可注入，测试使用确定性值 |
+
+适配器路由（`src/adapters/siyuan/adapter.js` 的 `request(url, options)`）：
+
+| 路由 | 方法 | 请求 | 响应 |
+| --- | --- | --- | --- |
+| `/api/state` | GET / PUT | PUT body 为图谱 JSON | 图谱或 `null` / `{ok:true}` |
+| `/api/blocks` | GET | — | `{blocks}` |
+| `/api/sync` | POST | `{ids}` | `{blocks, checkedIds}` |
+| `/api/notebooks` | GET | — | `{notebooks:[{id,name,closed,dailyNoteConfigured}]}` |
+| `/api/review` | POST | `{date:"YYYYMMDD"}` | `{date, docs}` |
+| `/api/diary` | POST | `{notebook, create?}` | 今日日记状态 |
+| `/api/connections` | POST / DELETE | POST 连接载荷；DELETE `{id, dividerId}` | 原生连接块信息 |
+| `/api/connections/list` | POST | `{}` | `{edges}` |
+
+连接块属性：`custom-pairsentence`、`custom-pairsentence-a/b`、`custom-pairsentence-edge`、`custom-pairsentence-origin`、`custom-pairsentence-divider`。不要改属性名，否则同步索引无法识别旧连接。
+
 ### 测试覆盖与剩余边界
 
 测试统一放在 `test/`，分工如下：
@@ -200,17 +256,24 @@ src/plugin/shell.cjs
 - `test/validation.test.js`：备份格式、悬空引用和原型污染防护。
 - `test/navigation.test.js`：思源块协议和 ID 编码。
 - `test/plugin.test.js`：插件生命周期、适配器、工作空间存储、构建包和 SQL ID 校验。
-- `test/review.test.js`：今日回顾的日期校验、跨月跨年范围和 SQL 过滤。
+- `test/review.test.js`：今日回顾的页面级查询、日期校验、跨月跨年范围和 SQL 过滤。
 - `test/native-connection.test.js`：原生连接块 Markdown、日记确认流程、回滚、撤销、迁移、原生索引校准、适配器请求和随机查询排除。
 - `test/mobile-input.test.js`：移动端输入焦点和键盘桥接。
 - `test/ui-layout.test.js`：控制器引用的静态 DOM ID、必需设置入口和已移除视图的守卫。
-- `test/architecture.test.js`：领域/用例层的宿主隔离、导入方向、构建清单与包内 README 映射一致性。
+- `test/ui-app.test.js`：happy-dom 启动真实页面控制器，覆盖配对渲染、联想写入和今日回顾。
+- `test/architecture.test.js`：领域/用例层的宿主隔离、导入方向、esbuild 模块图完整性、运行时依赖、版本一致性与包内 README 映射。
+- `test/version.test.js`：`package.json`、`plugin/plugin.json` 与发布标签的一致性。
+- `test/docs.test.js`：README、AGENTS 与 docs 中相对链接的有效性。
 
-目前没有独立的 `app.test.js` 或 `motion.test.js`，因此完整 DOM 生命周期、真实思源桌面/手机行为和动效模式仍需结合发布前的实机验收。运行 `npm test` 和 `npm run build` 是提交前的最低检查。
+`test/ui-app.test.js` 覆盖桌面 happy-dom 流程，但不覆盖真实思源桌面/手机、输入法、动画时序和两设备同步；这些仍需发布前实机验收。`npm run check` 是提交前的最低检查。
 
 ## 开发与发布
 
 - `npm test`：运行测试。
+- `npm run lint`：运行 ESLint。
+- `npm run test:coverage`：运行测试并检查覆盖率门槛。
+- `npm run version:check`：检查 `package.json` 与 `plugin/plugin.json` 版本一致。
+- `npm run check`：运行 ESLint、覆盖率测试和构建，提交前最低检查。
 - `npm run build`：生成插件目录和标准安装包 `dist/package.zip`。
 - `npm run deploy -- --to "<插件目录>"`：构建并直接覆盖到指定插件目录。
 - [插件说明](../README.md)
@@ -221,7 +284,7 @@ src/plugin/shell.cjs
 
 ### 部署到思源
 
-`tools/deploy.mjs` 无需额外依赖，只接受一个明确的插件目录：
+`tools/deploy.mjs` 使用项目已安装的开发工具，只接受一个明确的插件目录：
 
 ```powershell
 npm run deploy -- --to "G:\TempTest\SiYuanCache\data\plugins\pairsentence"
@@ -255,7 +318,7 @@ npm run deploy -- --to "G:\TempTest\SiYuanCache\data\plugins\pairsentence" --dry
 
 2. `package.json` 与 `plugin/plugin.json` 的版本必须相同。当前版本为 `0.2.0`。
 
-3. 运行 `npm test` 和 `npm run build`，提交并推送源文件。
+3. 运行 `npm run check`，提交并推送源文件。
 
 4. 在项目目录创建并推送对应标签：
 

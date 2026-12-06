@@ -1,3 +1,5 @@
+/* Persisted graph gate: the last check before a draft is saved. Keep it strict;
+ * legacy backup compatibility is covered by test/validation.test.js. */
 export function validateState(value) {
   const object = v => v && typeof v === 'object' && !Array.isArray(v);
   const safeId = id => typeof id === 'string' && /^[\w-]{1,80}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id);

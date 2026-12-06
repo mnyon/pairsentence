@@ -1,5 +1,12 @@
 const {Plugin, getFrontend, openTab, openMobileFileById, showMessage, toggleRightDock} = require('siyuan');
+const {PLUGIN_ICON, PLUGIN_CSS, PLUGIN_HTML} = require('virtual:pairsentence-assets');
+const {startPairSentence} = require('../ui/app.js');
+const {createPluginAdapter} = require('../adapters/siyuan/adapter.js');
+const {bindMobileInputs} = require('../adapters/host/mobile-input.js');
 
+/* Composition root: owns the SiYuan plugin lifecycle and host bridges, then
+ * wires the adapter into startPairSentence(). Business rules belong in
+ * src/domain and src/usecases; this file only mounts, reloads and tears down. */
 module.exports = class PairSentencePlugin extends Plugin {
   onload() {
     this.disposed=false;
@@ -149,7 +156,3 @@ module.exports = class PairSentencePlugin extends Plugin {
     this.disposed=true;this.controller?.abort();this.cleanup?.();this.host=null;this.lifecycle=null;
   }
 };
-
-/* PAIRSENTENCE_VIEW */
-
-/* PAIRSENTENCE_ADAPTER */

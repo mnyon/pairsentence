@@ -1,3 +1,6 @@
+/* Domain layer: pure graph rules. Inputs are the persisted GraphState draft and
+ * injected rng/time; nothing here touches DOM, storage, network or SiYuan.
+ * Mutating helpers change the caller-owned draft in place by design. */
 export const DAY = 86400000;
 export const pairKey = (a, b) => [a, b].sort().join('|');
 export function newState() { return { version: 1, nodes: {}, edges: [], history: {}, stats: { decisions: 0 } }; }

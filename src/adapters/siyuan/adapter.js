@@ -1,5 +1,8 @@
 import {CONNECTION_BLOCK_ATTR, CONNECTION_DOC_TITLE, connectionBlockAttrs, connectionMarkdown} from './connection.js';
 
+/* SiYuan adapter: translates application ports and request routes into
+ * workspace file APIs, SQL and native block APIs. Validate every ID and date
+ * before interpolating it into SQL. */
 // Use the workspace's plugin-data directory, which SiYuan includes in data sync.
 // Raw file APIs distinguish missing files from failed reads; loadData cannot.
 export function createPluginAdapter({name, fetcher = fetch, signal}) {
@@ -150,8 +153,7 @@ export function createPluginAdapter({name, fetcher = fetch, signal}) {
     if(!day)throw new Error('日期无效');
     const end=dayAfter(day);
     const docs=await query(`SELECT id, content, hpath, box, updated FROM blocks WHERE type = 'd' AND updated >= '${day}000000' AND updated < '${end}000000' AND id NOT IN (SELECT id FROM blocks WHERE type = 'd' AND (content = '${CONNECTION_DOC_TITLE}' OR ial LIKE '%custom-pairsentence-doc%')) ORDER BY updated DESC, id DESC LIMIT 500`);
-    const blocks=await query(`SELECT id, root_id, substr(content, 1, 600) AS content, hpath, box, updated FROM blocks WHERE type IN ('p', 'h', 'i', 'b', 'c', 'm', 't') AND length(trim(content)) > 0 AND COALESCE(ial, '') NOT LIKE '%custom-pairsentence%' AND root_id NOT IN (SELECT id FROM blocks WHERE type = 'd' AND (content = '${CONNECTION_DOC_TITLE}' OR ial LIKE '%custom-pairsentence-doc%')) AND updated >= '${day}000000' AND updated < '${end}000000' ORDER BY updated DESC, id DESC LIMIT 800`);
-    return {date:day,docs,blocks};
+    return {date:day,docs};
   }
   async function removeConnection(id, dividerId) {
     if(!validId(id))throw new Error('原生连接块 ID 无效');
