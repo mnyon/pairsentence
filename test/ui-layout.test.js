@@ -16,7 +16,7 @@ test('static DOM ids used by the controller exist and retired views stay removed
     assert.ok(!html.includes(`id="${retired}"`),`retired DOM id still present: ${retired}`);
   }
   for(const marker of ['联想簿','导入备份','星图'])assert.ok(!html.includes(marker),`retired UI still present: ${marker}`);
-  for(const required of ['diary-notebook-select','notebook-dialog','daily-note-dialog','migration-dialog','migration-start','settings-export']){
+  for(const required of ['diary-notebook-select','notebook-dialog','daily-note-dialog','migration-dialog','migration-start','settings-export','review-button','review-dialog','review-list','review-refresh']){
     assert.ok(html.includes(`id="${required}"`),`required UI missing: ${required}`);
   }
 });

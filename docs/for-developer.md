@@ -35,6 +35,7 @@ PairSentence/
 │  ├─ navigation.test.js
 │  ├─ mobile-input.test.js
 │  ├─ plugin.test.js
+│  ├─ review.test.js
 │  ├─ native-connection.test.js
 │  ├─ ui-layout.test.js
 │  └─ architecture.test.js      # 分层与耦合守卫
@@ -63,6 +64,7 @@ PairSentence/
 - `src/ui/motion.js`：交互动效，不参与持久化决策。
 - `src/plugin/shell.cjs`：思源生命周期、原生页签、移动全屏与同步通知。
 - `src/adapters/siyuan/adapter.js`：当前工作空间 API、插件存储与原生连接块写入。
+- `src/ui/app.js` 中的「今日回顾」读取今天修改过的文档和文本块，按 `blocks.updated` 展示；只读，不写入笔记。
 - `src/adapters/siyuan/connection.js`：原生连接块的短引用、思考文本转义和属性构建。
 - `src/adapters/host/mobile-input.js`：隔离页面中输入框的手机焦点与键盘桥接。
 - `plugin/build.mjs`：按分层清单打包 `src/` 插件源文件，并由根目录 README 生成包内说明，生成目录和标准 ZIP。
@@ -105,6 +107,17 @@ PairSentence/
 - 随机片段查询排除带 `custom-pairsentence` 属性的连接块，以及旧版遗留的 `PairSentence 联想` 文档。
 - 旧数据迁移由启动检查和设置页共同触发；每条旧边写成今天日记中的一个连接段落，完成一条后保存迁移标记，支持中断续传。
 - 联想列表、阅读器和星图已经移除；日记是唯一阅读入口。
+
+## 今日回顾
+
+顶栏「今日回顾」是只读的跨设备修改汇总，不依赖 `recent-doc.json`（后者是本机浏览历史，且被同步排除）。
+
+- `/api/review` 接收 `{date:"YYYYMMDD"}`，严格校验真实日期后再拼接 SQL。
+- 文档查询使用 `blocks.type = 'd' AND updated` 的当天范围，并按 `updated DESC, id DESC` 排序；排除旧版 PairSentence 联想文档。
+- 片段查询使用 `blocks.updated` 的同一范围，保留段落、标题、列表项、引用、代码、公式、表格等文本块，排除带 `custom-pairsentence` 的插件连接块。
+- 返回 `{date, docs, blocks}`；界面以文本块为时间线，文档没有可用文本块时按文档时间补一条，最多显示最近 300 条。
+- 数据只代表本机已经同步的内容；`updated` 是创建/编辑设备写入的本地时间字符串，不含时区，跨时区时顺序可能偏移。
+- 同一个块多次编辑只保留最后一次时间，因此它不是逐次编辑审计日志，也没有设备来源字段。
 
 ## 手机界面
 
@@ -187,6 +200,7 @@ src/plugin/shell.cjs
 - `test/validation.test.js`：备份格式、悬空引用和原型污染防护。
 - `test/navigation.test.js`：思源块协议和 ID 编码。
 - `test/plugin.test.js`：插件生命周期、适配器、工作空间存储、构建包和 SQL ID 校验。
+- `test/review.test.js`：今日回顾的日期校验、跨月跨年范围和 SQL 过滤。
 - `test/native-connection.test.js`：原生连接块 Markdown、日记确认流程、回滚、撤销、迁移、原生索引校准、适配器请求和随机查询排除。
 - `test/mobile-input.test.js`：移动端输入焦点和键盘桥接。
 - `test/ui-layout.test.js`：控制器引用的静态 DOM ID、必需设置入口和已移除视图的守卫。

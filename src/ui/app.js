@@ -14,9 +14,15 @@ let sessionCount = 0, sessionLinks = 0, undo = null, toastTimer;
 let motionMode = motionPreference();
 let diaryNotebook = localStorage.getItem(DIARY_KEY) || '', notebooks = [], currentDiaryStatus = null;
 let pendingAction = null, migrationPrompted = false, setupPrompted = false;
+let reviewing = false, reviewSeq = 0;
 
 function toast(message) { $('#toast').textContent = message; $('#toast').classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 4200); }
 async function api(url, options) { return request(url, options); }
+const pad2 = value => String(value).padStart(2, '0');
+function todayStamp() { const now = new Date(); return `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`; }
+function dayLabel(raw) { const s = String(raw || ''); return /^\d{8}$/.test(s) ? `${s.slice(0, 4)}年${Number(s.slice(4, 6))}月${Number(s.slice(6, 8))}日` : '今天'; }
+function clock(raw) { const s = String(raw || ''); return /^\d{14}$/.test(s) ? `${s.slice(8, 10)}:${s.slice(10, 12)}` : '--:--'; }
+function excerpt(raw) { return String(raw || '').replace(/\s+/g, ' ').trim(); }
 
 const application = createApplication({gentle:true,
   validate:validateState,
@@ -215,6 +221,81 @@ async function createDiaryOnly() {
   finally{busy=false;}
   if(currentDiaryStatus?.exists)await openDiary();
 }
+function renderReview(data) {
+  const docs = Array.isArray(data?.docs) ? data.docs : [];
+  const blocks = Array.isArray(data?.blocks) ? data.blocks : [];
+  const docById = new Map(docs.map(doc => [doc.id, doc]));
+  const docsWithBlocks = new Set();
+  const events = [];
+  for (const block of blocks) {
+    if (!block?.root_id) continue;
+    docsWithBlocks.add(block.root_id);
+    const doc = docById.get(block.root_id) || {id:block.root_id, content:'', hpath:block.hpath || ''};
+    events.push({id:block.id, rootId:block.root_id, updated:block.updated, doc, snippet:block.content});
+  }
+  for (const doc of docs) {
+    if (!docsWithBlocks.has(doc.id)) events.push({id:doc.id, rootId:doc.id, updated:doc.updated, doc, snippet:''});
+  }
+  events.sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')) || String(b.id).localeCompare(String(a.id)));
+  const shown = events.slice(0, 300);
+  const noteCount = new Set(events.map(event => event.rootId)).size;
+  $('#review-date').textContent = dayLabel(data?.date || todayStamp());
+  $('#review-summary').textContent = events.length
+    ? `今天修改了 ${noteCount} 篇笔记${blocks.length ? ` · ${blocks.length} 个片段` : ''} · 最后更新 ${clock(events[0].updated)}`
+    : '今天还没有被修改的笔记。';
+  if (!events.length) {
+    $('#review-list').innerHTML = '<div class="review-empty"><span class="rest-symbol">◷</span><p>白天在任一设备修改笔记并同步后，这里会按时间出现。</p><button class="quiet-button" data-review-retry>再看一次</button></div>';
+    return;
+  }
+  $('#review-list').innerHTML = shown.map(event => {
+    const name = excerpt(event.doc.content) || title(event.doc) || '未命名文档';
+    const path = event.doc.hpath || '';
+    const snippet = excerpt(event.snippet);
+    let href = '';
+    try { href = blockHref(event.doc); } catch { href = ''; }
+    let blockLink = '';
+    try { if (event.id !== event.rootId) blockLink = blockHref({id:event.id}); } catch { blockLink = ''; }
+    const nameMarkup = href ? `<a class="review-title" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>` : `<span class="review-title">${esc(name)}</span>`;
+    const openMarkup = blockLink
+      ? `<a class="review-open" href="${esc(blockLink)}" target="_blank" rel="noopener noreferrer">定位片段 ↗</a>`
+      : href ? `<a class="review-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">打开笔记 ↗</a>` : '';
+    return `<article class="review-entry"><span class="review-time">${esc(clock(event.updated))}</span><div><div class="review-entry-head">${nameMarkup}</div>${path ? `<div class="review-path" title="${esc(path)}">${esc(path)}</div>` : ''}${snippet ? `<p class="review-snippet">${esc(snippet)}</p>` : ''}${openMarkup}</div></article>`;
+  }).join('') + (events.length > shown.length ? `<div class="review-more">今天还有 ${events.length - shown.length} 条更早的修改，仅显示最近 ${shown.length} 条。</div>` : '');
+}
+async function loadReview() {
+  if (reviewing) return;
+  const seq = ++reviewSeq, day = todayStamp();
+  reviewing = true;
+  $('#review-date').textContent = dayLabel(day);
+  $('#review-summary').textContent = '正在整理今天的修改…';
+  $('#review-list').innerHTML = '<div class="review-empty"><span class="spinner"></span><p>正在读取本工作空间今天修改过的笔记…</p></div>';
+  $('#review-refresh').disabled = true;
+  try {
+    const data = await api('/api/review', {method:'POST', body:JSON.stringify({date:day})});
+    if (seq !== reviewSeq) return;
+    renderReview(data);
+  } catch (error) {
+    if (seq !== reviewSeq) return;
+    $('#review-summary').textContent = '今日回顾暂时没有读到。';
+    $('#review-list').innerHTML = `<div class="review-empty"><p>${esc(error.message)}</p><button class="quiet-button" data-review-retry>重试</button></div>`;
+  } finally {
+    if (seq === reviewSeq) {
+      reviewing = false;
+      $('#review-refresh').disabled = false;
+    }
+  }
+}
+function openReview() {
+  if (busy || syncing || previewing) return;
+  if ($('#thought').value.trim()) { toast('请先保存或清空当前思考，再打开今日回顾'); return; }
+  closeThought();
+  for (const selector of ['#about-dialog','#notebook-dialog','#daily-note-dialog','#migration-dialog']) {
+    const dialog = $(selector);
+    if (dialog?.open) dialog.close();
+  }
+  if (!$('#review-dialog').open) $('#review-dialog').showModal();
+  loadReview();
+}
 function openNotebookDialog(action) {
   pendingAction=action;
   closeThought();
@@ -302,6 +383,13 @@ $('#confirm-link').onclick=()=>perform('link');
 $('#thought-dialog').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();perform('link');}});
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => switchView(b.dataset.view));
 $('#diary-button').onclick=openDiary;
+$('#review-button').onclick=openReview;
+$('#review-refresh').onclick=loadReview;
+$('#review-list').addEventListener('click',event=>{
+  if(event.target.closest?.('[data-review-retry]')){loadReview();return;}
+  if(event.target.closest?.('a[href^="siyuan://blocks/"]'))$('#review-dialog').close();
+});
+$('#review-dialog').addEventListener('close',()=>{reviewSeq++;reviewing=false;});
 $('#about-button').onclick=()=>$('#about-dialog').showModal();
 document.querySelectorAll('.dialog-close,.dialog-done').forEach(b => b.onclick = () => b.closest('dialog').close());
 $('#notebook-save').onclick=async()=>{

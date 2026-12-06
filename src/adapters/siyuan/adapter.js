@@ -35,6 +35,17 @@ export function createPluginAdapter({name, fetcher = fetch, signal}) {
     return result.data;
   }
   const validId=id=>typeof id==='string'&&/^[-\w]{1,80}$/.test(id);
+  function validDay(raw) {
+    if(typeof raw!=='string'||!/^\d{8}$/.test(raw))return null;
+    const year=Number(raw.slice(0,4)),month=Number(raw.slice(4,6)),day=Number(raw.slice(6,8));
+    const value=new Date(year,month-1,day);
+    return year>=1000&&value.getFullYear()===year&&value.getMonth()===month-1&&value.getDate()===day?raw:null;
+  }
+  function dayAfter(raw) {
+    const value=new Date(Number(raw.slice(0,4)),Number(raw.slice(4,6))-1,Number(raw.slice(6,8))+1);
+    const pad=number=>String(number).padStart(2,'0');
+    return `${value.getFullYear()}${pad(value.getMonth()+1)}${pad(value.getDate())}`;
+  }
   function requireBlock(block, label) {
     if(!validId(block?.id))throw new Error(`${label}片段 ID 无效`);
     return block;
@@ -134,6 +145,14 @@ export function createPluginAdapter({name, fetcher = fetch, signal}) {
     }
     return {edges};
   }
+  async function review(rawDay) {
+    const day=validDay(rawDay);
+    if(!day)throw new Error('日期无效');
+    const end=dayAfter(day);
+    const docs=await query(`SELECT id, content, hpath, box, updated FROM blocks WHERE type = 'd' AND updated >= '${day}000000' AND updated < '${end}000000' AND id NOT IN (SELECT id FROM blocks WHERE type = 'd' AND (content = '${CONNECTION_DOC_TITLE}' OR ial LIKE '%custom-pairsentence-doc%')) ORDER BY updated DESC, id DESC LIMIT 500`);
+    const blocks=await query(`SELECT id, root_id, substr(content, 1, 600) AS content, hpath, box, updated FROM blocks WHERE type IN ('p', 'h', 'i', 'b', 'c', 'm', 't') AND length(trim(content)) > 0 AND COALESCE(ial, '') NOT LIKE '%custom-pairsentence%' AND root_id NOT IN (SELECT id FROM blocks WHERE type = 'd' AND (content = '${CONNECTION_DOC_TITLE}' OR ial LIKE '%custom-pairsentence-doc%')) AND updated >= '${day}000000' AND updated < '${end}000000' ORDER BY updated DESC, id DESC LIMIT 800`);
+    return {date:day,docs,blocks};
+  }
   async function removeConnection(id, dividerId) {
     if(!validId(id))throw new Error('原生连接块 ID 无效');
     await postJson('/api/block/deleteBlock',{id});
@@ -155,6 +174,10 @@ export function createPluginAdapter({name, fetcher = fetch, signal}) {
       return {blocks,checkedIds:ids};
     }
     if(url==='/api/notebooks')return listNotebooks();
+    if(url==='/api/review') {
+      const value=JSON.parse(options?.body||'{}');
+      return review(value?.date);
+    }
     if(url==='/api/diary') {
       const value=JSON.parse(options.body);
       return value?.create?createDiary(value.notebook):diaryStatus(value.notebook);
